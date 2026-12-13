@@ -1,10 +1,16 @@
 "use strict";
 
 /* =====================================================================
-   Модель (v1.1): плоская задача двух тел вокруг Солнца.
-   Перигелий эллипса = орбита Земли; афелий — из импульса отлёта.
-   Юпитер на фиксированном угле; попадание — по углу в момент
-   пересечения орбиты Юпитера. Всё, что не готово — не считаем.
+   Модель (v1.2): плоская задача двух тел вокруг Солнца.
+
+   Геометрия старта:
+   - r-вектор аппарата направлен от Солнца по +X (перигелий на +X).
+   - Орбитальная скорость Земли направлена тангенциально: +Y.
+   - Вектор скорости после отлёта:
+       vx = v_inf * sin(theta)                (радиальная компонента)
+       vy = V_EARTH + v_inf * cos(theta)      (тангенциальная)
+     При theta=0 vRad=0, vTan = V_EARTH+v_inf → h>0, эллипс.
+   Угол theta — небольшой, ±30°.
    ===================================================================== */
 
 // --- Константы ---
@@ -42,6 +48,7 @@ const state = {
 
 // --- DOM ---
 const el = {
+  viewPanel: document.getElementById("viewPanel"),
   canvas: document.getElementById("sky"),
   ctx: document.getElementById("sky").getContext("2d"),
   dv1: document.getElementById("dv1"),
@@ -62,35 +69,27 @@ const el = {
 
 /* ============================ Физика ============================ */
 
-// Возвращает элементы орбиты или null, если орбита невалидна
 function orbitalElementsFromDv1(dv1, startAngleDeg) {
   const dv = Math.max(dv1, 0);
   const vOrbPlus = V_ORB_EARTH + dv;
   const vInfSq = vOrbPlus * vOrbPlus - V_ESC_EARTH * V_ESC_EARTH;
-
-  // Если dv1 меньше ~3.2 км/с — не выходим из сферы Земли.
-  // Для игры показываем «недолёт» через почти нулевую орбиту, но
-  // проще вернуть null и обработать отдельно.
-  if (vInfSq <= 0) return null;
+  if (vInfSq <= 0) return null; // не покидаем сферу Земли
 
   const vInf = Math.sqrt(vInfSq);
   const theta = (startAngleDeg * Math.PI) / 180;
 
-  // Скорость в гелиоцентрической системе (вектор):
-  // вдоль +X — радиальная (vRad = vx), вдоль +Y — трансверсальная.
-  const vx = (V_EARTH + vInf) * Math.cos(theta);
-  const vy = (V_EARTH + vInf) * Math.sin(theta);
+  // Радиальная и тангенциальная компоненты гелиоцентрической скорости
+  const vRad = vInf * Math.sin(theta);
+  const vTan = V_EARTH + vInf * Math.cos(theta);
 
   const r = R_EARTH;
-  const vRad = vx;
-  const vTan = vy;
   const v2 = vRad * vRad + vTan * vTan;
 
   const energy = v2 / 2 - MU_SUN / r;
-  if (!isFinite(energy) || energy >= 0) return null; // гипербола — не наш случай
+  if (!isFinite(energy) || energy >= 0) return null; // гипербола
 
   const aSemi = -MU_SUN / (2 * energy);
-  const h = r * vTan;
+  const h = r * vTan; // h != 0 при theta=0, т.к. vTan = V_EARTH+vInf > 0
   const eSq = 1 + (2 * energy * h * h) / (MU_SUN * MU_SUN);
   if (!isFinite(eSq) || eSq < 0) return null;
   const e = Math.sqrt(eSq);
@@ -105,13 +104,13 @@ function orbitalElementsFromDv1(dv1, startAngleDeg) {
     periodDays,
     rPeri: aSemi * (1 - e),
     rApo: aSemi * (1 + e),
-    startAngle: theta,
+    startAngle: theta, // поворот эллипса вокруг Солнца
   };
 }
 
 function solveKepler(M, e) {
   let E = M;
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 20; i++) {
     const f = E - e * Math.sin(E) - M;
     const fp = 1 - e * Math.cos(E);
     if (Math.abs(fp) < 1e-12) break;
@@ -121,6 +120,7 @@ function solveKepler(M, e) {
   return E;
 }
 
+// Положение на орбите. Важно: перигелий на +X, поворот на orb.startAngle.
 function positionAtTime(orb, tDays) {
   if (!orb || !isFinite(tDays)) return null;
   const n = (2 * Math.PI) / orb.periodDays;
@@ -144,7 +144,6 @@ function positionAtTime(orb, tDays) {
   const x = r * Math.cos(ang);
   const y = r * Math.sin(ang);
   const v = Math.sqrt(Math.max(0, 2 * (MU_SUN / r + orb.energy)));
-
   return { x, y, r, v, nu: ang };
 }
 
@@ -158,8 +157,6 @@ function jupiterPositionAtTime(tDays) {
   };
 }
 
-// Возвращает время пересечения r=R_JUP в пределах первых periodDays/2
-// или -1, если апогей меньше R_JUP.
 function timeToJupiterOrbit(orb) {
   if (!orb) return -1;
   if (orb.rApo < R_JUP) return -1;
@@ -169,31 +166,48 @@ function timeToJupiterOrbit(orb) {
     const mid = (lo + hi) / 2;
     const p = positionAtTime(orb, mid);
     if (!p) return -1;
-    if (p.r > R_JUP) hi = mid;
-    else lo = mid;
+    if (p.r > R_JUP) hi = mid; else lo = mid;
   }
   return (lo + hi) / 2;
 }
 
-/* ============================ Отрисовка ============================ */
+/* ============================ Канвас/отрисовка ============================ */
 
 const view = { cx: 0, cy: 0, scale: 1, w: 0, h: 0 };
 
+// Измеряем свободное место под канвас в .view панели:
+// ширина панели минус padding, высота панели минус высота легенды и padding.
 function resizeCanvas() {
-  const wrap = el.canvas.parentElement;
-  const rect = wrap.getBoundingClientRect();
-  const size = Math.max(200, Math.floor(Math.min(rect.width, rect.height)));
+  const panel = el.viewPanel;
+  if (!panel) return;
+  const cs = getComputedStyle(panel);
+  const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+  const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const gap = parseFloat(cs.gap || "0") || 0;
+
+  const panelRect = panel.getBoundingClientRect();
+  const legend = panel.querySelector(".legend");
+  const legendH = legend ? legend.getBoundingClientRect().height : 0;
+
+  // Доступное место под canvas внутри панели
+  const availW = Math.max(80, panelRect.width - padX);
+  const availH = Math.max(80, panelRect.height - padY - legendH - gap);
+
+  const size = Math.floor(Math.min(availW, availH));
+  if (size <= 0) return;
+
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   el.canvas.width = size * dpr;
   el.canvas.height = size * dpr;
   el.canvas.style.width = size + "px";
   el.canvas.style.height = size + "px";
   el.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
   view.w = size;
   view.h = size;
   view.cx = size / 2;
   view.cy = size / 2;
-  const pad = 12;
+  const pad = Math.max(10, size * 0.03);
   view.scale = (size / 2 - pad) / R_JUP;
 }
 
@@ -209,21 +223,20 @@ function draw() {
   ctx.fillStyle = "#070b16";
   ctx.fillRect(0, 0, w, h);
 
-  // Орбиты
   drawCircleOrbit(R_EARTH, "rgba(90,209,255,0.35)");
   drawCircleOrbit(R_JUP, "rgba(255,159,67,0.35)");
 
   // Солнце
   const s = worldToScreen(0, 0);
   ctx.beginPath();
-  ctx.arc(s.sx, s.sy, 7, 0, Math.PI * 2);
+  ctx.arc(s.sx, s.sy, Math.max(5, w * 0.01), 0, Math.PI * 2);
   ctx.fillStyle = "#ffd166";
   ctx.fill();
 
-  // Земля (стартовая точка)
+  // Земля (стартовая точка на орбите)
   const earth = worldToScreen(R_EARTH, 0);
   ctx.beginPath();
-  ctx.arc(earth.sx, earth.sy, 5, 0, Math.PI * 2);
+  ctx.arc(earth.sx, earth.sy, Math.max(4, w * 0.008), 0, Math.PI * 2);
   ctx.fillStyle = "#5ad1ff";
   ctx.fill();
 
@@ -231,21 +244,21 @@ function draw() {
   const jp = jupiterPositionAtTime(state.t);
   const jps = worldToScreen(jp.x, jp.y);
   ctx.beginPath();
-  ctx.arc(jps.sx, jps.sy, 8, 0, Math.PI * 2);
+  ctx.arc(jps.sx, jps.sy, Math.max(6, w * 0.012), 0, Math.PI * 2);
   ctx.fillStyle = "#ff9f43";
   ctx.fill();
 
-  // Окно у Юпитера — «скобка» снаружи орбиты, не на самой линии
+  // Окно-скобка снаружи орбиты
   drawWindowArc(jp.angle);
 
-  // Траектория и аппарат
+  // Траектория + аппарат
   if (state.el) {
     drawTrajectory(state.el);
     const p = positionAtTime(state.el, state.t);
     if (p) {
       const ps = worldToScreen(p.x, p.y);
       ctx.beginPath();
-      ctx.arc(ps.sx, ps.sy, 5, 0, Math.PI * 2);
+      ctx.arc(ps.sx, ps.sy, Math.max(4, w * 0.008), 0, Math.PI * 2);
       ctx.fillStyle = "#ffffff";
       ctx.shadowBlur = 10;
       ctx.shadowColor = "#ffffff";
@@ -257,16 +270,14 @@ function draw() {
 
 function drawCircleOrbit(r, color) {
   const ctx = el.ctx;
-  const { sx, sy } = worldToScreen(0, 0);
+  const c = worldToScreen(0, 0);
   ctx.beginPath();
-  ctx.arc(sx, sy, r * view.scale, 0, Math.PI * 2);
+  ctx.arc(c.sx, c.sy, r * view.scale, 0, Math.PI * 2);
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.5;
   ctx.stroke();
 }
 
-// Дуга-«окно» рисуется на 4% больше радиуса орбиты Юпитера,
-// чтобы не сливаться с орбитой.
 function drawWindowArc(jpAngle) {
   const ctx = el.ctx;
   const rOuter = R_JUP * 1.04;
@@ -276,16 +287,18 @@ function drawWindowArc(jpAngle) {
   for (let i = 0; i <= segs; i++) {
     const a = jpAngle - win + (2 * win) * (i / segs);
     const pt = worldToScreen(rOuter * Math.cos(a), rOuter * Math.sin(a));
-    if (i === 0) ctx.moveTo(pt.sx, pt.sy);
-    else ctx.lineTo(pt.sx, pt.sy);
+    if (i === 0) ctx.moveTo(pt.sx, pt.sy); else ctx.lineTo(pt.sx, pt.sy);
   }
-  ctx.strokeStyle = "rgba(74,222,128,0.85)";
+  ctx.strokeStyle = "rgba(74,222,128,0.9)";
   ctx.lineWidth = 3;
   ctx.stroke();
 }
 
 function drawTrajectory(orb) {
-  if (!orb || !isFinite(orb.e) || !isFinite(orb.aSemi)) return;
+  if (!orb) return;
+  if (!isFinite(orb.e) || !isFinite(orb.aSemi)) return;
+  if (orb.e < 0 || orb.e >= 1 || orb.aSemi <= 0) return;
+
   const ctx = el.ctx;
   const steps = 360;
   ctx.beginPath();
@@ -296,7 +309,6 @@ function drawTrajectory(orb) {
     const sinE = Math.sin(E);
     const r = orb.aSemi * (1 - orb.e * cosE);
     if (!isFinite(r) || r <= 0) continue;
-    // Истинная аномалия через E
     const denom = 1 - orb.e * cosE;
     if (Math.abs(denom) < 1e-9) continue;
     const cosNu = (cosE - orb.e) / denom;
@@ -309,8 +321,9 @@ function drawTrajectory(orb) {
     if (!started) { ctx.moveTo(sx, sy); started = true; }
     else ctx.lineTo(sx, sy);
   }
-  ctx.strokeStyle = "rgba(255,255,255,0.65)";
-  ctx.lineWidth = 1.5;
+  if (!started) return;
+  ctx.strokeStyle = "rgba(255,255,255,0.75)";
+  ctx.lineWidth = 1.6;
   ctx.stroke();
 }
 
@@ -331,6 +344,14 @@ function setTelemetryIdle() {
   el.statusOut.textContent = "Ожидание запуска";
 }
 
+function showBad(title, text) {
+  el.result.classList.remove("hidden");
+  el.result.classList.remove("ok");
+  el.result.classList.add("bad");
+  el.resultTitle.textContent = title;
+  el.resultText.textContent = text;
+}
+
 function launch() {
   readParams();
   cancelAnimationFrame(state.rafId);
@@ -344,14 +365,11 @@ function launch() {
   if (!orb) {
     state.el = null;
     state.running = false;
-    el.statusOut.textContent = "Импульс слишком мал";
-    el.result.classList.remove("hidden");
-    el.result.classList.remove("ok");
-    el.result.classList.add("bad");
-    el.resultTitle.textContent = "Старт невозможен";
-    el.resultText.textContent =
-      "Импульса отлёта Δv₁ недостаточно, чтобы покинуть сферу Земли. " +
-      "Нужно не меньше ~3.2 км/с. Увеличьте Δv₁ и запустите снова.";
+    el.statusOut.textContent = "Старт невозможен";
+    showBad("Старт невозможен",
+      "Импульса Δv₁ недостаточно, чтобы покинуть сферу Земли " +
+      "(нужно ≥ ~3.2 км/с), либо орбита получилась гиперболической " +
+      "(слишком большой угол). Измените Δv₁ или угол.");
     draw();
     return;
   }
@@ -375,19 +393,13 @@ function loop(now) {
 
   if (!state.finished && state.el) {
     if (state.el.rApo < R_JUP) {
-      // не долетаем: ждём пол-периода и завершаем
-      if (state.t >= state.el.periodDays / 2) {
-        finishMission(state.t, "short");
-      }
+      if (state.t >= state.el.periodDays / 2) finishMission(state.t, "short");
     } else {
       const tCross = timeToJupiterOrbit(state.el);
-      if (tCross >= 0 && state.t >= tCross) {
-        finishMission(tCross, "cross");
-      }
+      if (tCross >= 0 && state.t >= tCross) finishMission(tCross, "cross");
     }
   }
 
-  // Телеметрия — только валидные числа
   if (state.el) {
     const p = positionAtTime(state.el, state.t);
     if (p) {
@@ -418,7 +430,7 @@ function finishMission(tCross, kind) {
     const p = positionAtTime(orb, tCross);
     const jp = jupiterPositionAtTime(tCross);
     if (p) {
-      let dAng = Math.atan2(Math.sin(p.nu - jp.angle), Math.cos(p.nu - jp.angle));
+      const dAng = Math.atan2(Math.sin(p.nu - jp.angle), Math.cos(p.nu - jp.angle));
       missRad = Math.abs(dAng);
       missKm = R_JUP * missRad;
       success = missRad <= HIT_WINDOW_RAD;
@@ -428,8 +440,8 @@ function finishMission(tCross, kind) {
   }
 
   state.result = { success, missRad, missKm };
-
   el.statusOut.textContent = success ? "Успех" : "Неудача";
+
   el.result.classList.remove("hidden");
   el.result.classList.toggle("ok", success);
   el.result.classList.toggle("bad", !success);
@@ -527,7 +539,7 @@ el.angle.addEventListener("input", updateOutputs);
 el.launchBtn.addEventListener("click", launch);
 el.resetBtn.addEventListener("click", reset);
 
-// Свайп по канвасу = коррекция угла после запуска
+// Свайп = коррекция угла после запуска
 let touchStartX = null;
 el.canvas.addEventListener("touchstart", (e) => {
   if (!state.running && !state.finished) return;
@@ -547,25 +559,35 @@ el.canvas.addEventListener("touchmove", (e) => {
 }, { passive: false });
 el.canvas.addEventListener("touchend", () => { touchStartX = null; });
 
-// Ресайз: пересчитываем канвас и масштаб
+/* ============================ Ресайз канваса ============================ */
+
 let resizeRaf = 0;
-window.addEventListener("resize", () => {
+function scheduleResize() {
   cancelAnimationFrame(resizeRaf);
   resizeRaf = requestAnimationFrame(() => {
     resizeCanvas();
     draw();
   });
-});
+}
 
-// Также после первой отрисовки шрифтов/лейаута
-window.addEventListener("load", () => {
-  resizeCanvas();
-  draw();
-});
+window.addEventListener("resize", scheduleResize);
+
+// Наблюдаем за размером панели .view — самый надёжный способ
+if (typeof ResizeObserver !== "undefined") {
+  const ro = new ResizeObserver(scheduleResize);
+  ro.observe(el.viewPanel);
+}
+
+// После первой разметки
+window.addEventListener("load", scheduleResize);
+if (document.readyState === "complete" || document.readyState === "interactive") {
+  // Если DOM уже разобран (например, скрипт внизу) — сразу планируем
+  scheduleResize();
+}
 
 /* ============================ Старт ============================ */
 
-resizeCanvas();
 readParams();
 setTelemetryIdle();
-draw();
+// Первая отрисовка — только после того, как браузер посчитал лейаут:
+scheduleResize();
