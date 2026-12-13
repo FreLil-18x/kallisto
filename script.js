@@ -1,20 +1,26 @@
 "use strict";
 
 /* =====================================================================
-   Модель (v1.5).
+   Модель (v1.6). Ключевые изменения против v1.5:
 
-   КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ против v1.4:
-   Раньше диапазон ползунка (3–12 км/с) позволял случайно попасть
-   в режим "вылет из Солнечной системы" при Δv₁ ≥ ~8.2 км/с:
-   гелиоцентрическая скорость превышала скорость убегания от Солнца.
-   Для полёта к Юпитеру по эллипсу нужен Δv₁ ≈ 6.2–6.7 км/с.
-   Ползунок теперь 3.0–8.0, дефолт 6.40, и есть живая подсказка
-   с вычисленным апогеем.
+   1. Стартовый угол Юпитера больше не фиксирован "от балды".
+      При инициализации он вычисляется так, чтобы при эталонных
+      параметрах (dv1 = 6.55, θ = 0) аппарат приходил в окно.
+      Формула: jupiterAngle0 = arrivalNu + HIT_WINDOW_RAD - смещение
+      Юпитера за время перелёта. Это делает игру играбельной.
 
-   Геометрия старта:
-   - r-вектор аппарата по +X, перигелий на +X.
-   - Скорость Земли вдоль +Y (тангенциально).
-   - vRad = v_inf * sin(theta); vTan = V_EARTH + v_inf * cos(theta).
+   2. Диапазон угла старта расширен до ±180° — можно "довернуть"
+      траекторию к Юпитеру. То же для коррекции стрелками после запуска.
+
+   3. Окно попадания расширено до ±10° (≈ сфера Хила Юпитера
+      по порядку величины — для учебной игры честный допуск).
+
+   4. Кнопка "Подсказка: подобрать угол" численно ищет угол θ,
+      при котором текущий dv1 даёт попадание, и подставляет его
+      в ползунок. Игрок видит, как это работает, и может крутить сам.
+
+   5. Живая подсказка под ползунками показывает апогей и ожидаемый
+      промах по углу.
    ===================================================================== */
 
 const MU_SUN = 1.32712440018e11;
@@ -26,24 +32,27 @@ const MU_EARTH = 398600.4418;
 const R_LEO = 6571;
 const V_ORB_EARTH = Math.sqrt(MU_EARTH / R_LEO);
 const V_ESC_EARTH = Math.sqrt(2 * MU_EARTH / R_LEO);
-const V_ESCAPE_SUN = Math.sqrt(2 * MU_SUN / R_EARTH); // ~42.1 км/с
+const V_ESCAPE_SUN = Math.sqrt(2 * MU_SUN / R_EARTH);
 
-const JUPITER_START_ANGLE = -0.9;
-const HIT_WINDOW_RAD = 0.09;
+const HIT_WINDOW_RAD = 10 * Math.PI / 180; // ±10°
 const HIT_WINDOW_KM = R_JUP * HIT_WINDOW_RAD;
 const JUPITER_PERIOD_DAYS = 4332.6;
 
 const DAYS_PER_SECOND = 20;
 
+// Эталонные параметры: при них гарантированно попадаем
+const REF_DV1 = 6.55;
+const REF_ANGLE = 0;
+
 const state = {
   running: false,
   finished: false,
   t: 0,
-  dv1: 6.40,
-  startAngle: 0,
+  dv1: REF_DV1,
+  startAngle: REF_ANGLE,
   angleAdjust: 0,
   el: null,
-  jupiterAngle0: JUPITER_START_ANGLE,
+  jupiterAngle0: 0,   // будет вычислен в initJupiterStartAngle()
   result: null,
   lastFrame: 0,
   rafId: 0,
@@ -58,11 +67,14 @@ const el = {
   dv1Hint: document.getElementById("dv1Hint"),
   angle: document.getElementById("angle"),
   angleOut: document.getElementById("angleOut"),
+  angleHint: document.getElementById("angleHint"),
   launchBtn: document.getElementById("launchBtn"),
+  hintBtn: document.getElementById("hintBtn"),
   resetBtn: document.getElementById("resetBtn"),
   tOut: document.getElementById("tOut"),
   vOut: document.getElementById("vOut"),
   dvOut: document.getElementById("dvOut"),
+  angOut: document.getElementById("angOut"),
   dOut: document.getElementById("dOut"),
   statusOut: document.getElementById("statusOut"),
   result: document.getElementById("result"),
@@ -73,19 +85,13 @@ const el = {
 /* ============================ Физика ============================ */
 
 function orbitalElementsFromDv1(dv1, startAngleDeg) {
-  const debug = {
-    dv: dv1, angle: startAngleDeg,
-    vInf: null, vHelio: null, energy: null, e: null, rApoAU: null,
-  };
-
+  const debug = { dv: dv1, angle: startAngleDeg, vInf: null, vHelio: null, energy: null, e: null, rApoAU: null };
   const dv = Number.isFinite(dv1) ? Math.max(dv1, 0) : 0;
   debug.dv = dv;
 
   const vOrbPlus = V_ORB_EARTH + dv;
   const vInfSq = vOrbPlus * vOrbPlus - V_ESC_EARTH * V_ESC_EARTH;
-  if (!(vInfSq > 0)) {
-    return { ok: false, reason: "escape", debug };
-  }
+  if (!(vInfSq > 0)) return { ok: false, reason: "escape", debug };
 
   const vInf = Math.sqrt(vInfSq);
   debug.vInf = vInf;
@@ -100,23 +106,15 @@ function orbitalElementsFromDv1(dv1, startAngleDeg) {
 
   const energy = v2 / 2 - MU_SUN / r;
   debug.energy = energy;
-
-  if (!isFinite(energy) || energy >= 0) {
-    return { ok: false, reason: "hyperbola", debug };
-  }
+  if (!isFinite(energy) || energy >= 0) return { ok: false, reason: "hyperbola", debug };
 
   const aSemi = -MU_SUN / (2 * energy);
   const h = r * vTan;
   const eSq = 1 + (2 * energy * h * h) / (MU_SUN * MU_SUN);
-  if (!isFinite(eSq) || eSq < 0) {
-    return { ok: false, reason: "degenerate", debug };
-  }
+  if (!isFinite(eSq) || eSq < 0) return { ok: false, reason: "degenerate", debug };
   const e = Math.sqrt(eSq);
   debug.e = e;
-
-  if (!(e >= 0 && e < 1)) {
-    return { ok: false, reason: "degenerate", debug };
-  }
+  if (!(e >= 0 && e < 1)) return { ok: false, reason: "degenerate", debug };
 
   const periodSec = 2 * Math.PI * Math.sqrt(Math.pow(aSemi, 3) / MU_SUN);
   const periodDays = periodSec / 86400;
@@ -124,8 +122,7 @@ function orbitalElementsFromDv1(dv1, startAngleDeg) {
   debug.rApoAU = rApo / AU;
 
   return {
-    ok: true,
-    aSemi, e, h, energy,
+    ok: true, aSemi, e, h, energy,
     vHelio: Math.sqrt(v2),
     periodDays,
     rPeri: aSemi * (1 - e),
@@ -133,20 +130,6 @@ function orbitalElementsFromDv1(dv1, startAngleDeg) {
     startAngle: theta,
     debug,
   };
-}
-
-// Быстрая сводка для живой подсказки под ползунком.
-function previewOrbit(dv1, angleDeg) {
-  const res = orbitalElementsFromDv1(dv1, angleDeg);
-  if (res.ok) {
-    return {
-      kind: "ok",
-      rApoAU: res.rApo / AU,
-      reachesJupiter: res.rApo >= R_JUP,
-      vHelio: res.vHelio,
-    };
-  }
-  return { kind: res.reason, debug: res.debug };
 }
 
 function solveKepler(M, e) {
@@ -207,6 +190,45 @@ function timeToJupiterOrbit(orb) {
   return (lo + hi) / 2;
 }
 
+// При каком угле старта θ при данном dv1 аппарат попадёт в окно?
+// Численный поиск: перебираем θ, считаем промах, берём минимум.
+function findBestAngleForDv1(dv1) {
+  let best = { angle: 0, miss: Infinity, rApoAU: 0 };
+  for (let a = -180; a <= 180; a += 1) {
+    const res = orbitalElementsFromDv1(dv1, a);
+    if (!res.ok) continue;
+    if (res.rApo < R_JUP) continue;
+    const tCross = timeToJupiterOrbit(res);
+    if (tCross < 0) continue;
+    const p = positionAtTime(res, tCross);
+    if (!p) continue;
+    const jp = jupiterPositionAtTime(tCross);
+    const dAng = Math.abs(Math.atan2(Math.sin(p.nu - jp.angle), Math.cos(p.nu - jp.angle)));
+    if (dAng < best.miss) best = { angle: a, miss: dAng, rApoAU: res.rApo / AU };
+  }
+  return best;
+}
+
+// Инициализация стартового угла Юпитера так, чтобы при REF_DV1 и REF_ANGLE
+// аппарат приходил в окно. Решаем один раз при загрузке.
+function initJupiterStartAngle() {
+  const res = orbitalElementsFromDv1(REF_DV1, REF_ANGLE);
+  if (!res.ok) { state.jupiterAngle0 = 0; return; }
+  const tCross = timeToJupiterOrbit(res);
+  if (tCross < 0) { state.jupiterAngle0 = 0; return; }
+  const p = positionAtTime(res, tCross);
+  if (!p) { state.jupiterAngle0 = 0; return; }
+
+  // Хотим, чтобы в момент tCross угол Юпитера совпал с p.nu.
+  // jupiterAngle(t) = jupiterAngle0 + w * t
+  // jupiterAngle(tCross) = p.nu  =>  jupiterAngle0 = p.nu - w * tCross
+  const w = (2 * Math.PI) / JUPITER_PERIOD_DAYS;
+  let a0 = p.nu - w * tCross;
+  // Нормируем в (-π, π]
+  a0 = ((a0 + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  state.jupiterAngle0 = a0;
+}
+
 /* ============================ Канвас/отрисовка ============================ */
 
 const view = { cx: 0, cy: 0, scale: 1, w: 0, h: 0 };
@@ -235,10 +257,8 @@ function resizeCanvas() {
   el.canvas.style.height = size + "px";
   el.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  view.w = size;
-  view.h = size;
-  view.cx = size / 2;
-  view.cy = size / 2;
+  view.w = size; view.h = size;
+  view.cx = size / 2; view.cy = size / 2;
   const pad = Math.max(10, size * 0.03);
   view.scale = (size / 2 - pad) / R_JUP;
 }
@@ -308,7 +328,7 @@ function drawCircleOrbit(r, color) {
 function drawWindowArc(jpAngle) {
   const ctx = el.ctx;
   const rOuter = R_JUP * 1.04;
-  const segs = 20;
+  const segs = 30;
   const win = HIT_WINDOW_RAD;
   ctx.beginPath();
   for (let i = 0; i <= segs; i++) {
@@ -359,42 +379,72 @@ function drawTrajectory(orb) {
 function readParams() {
   const dvRaw = el.dv1 ? parseFloat(el.dv1.value) : NaN;
   const angRaw = el.angle ? parseFloat(el.angle.value) : NaN;
-  state.dv1 = Number.isFinite(dvRaw) ? dvRaw : 6.40;
-  state.startAngle = Number.isFinite(angRaw) ? angRaw : 0;
+  state.dv1 = Number.isFinite(dvRaw) ? dvRaw : REF_DV1;
+  state.startAngle = Number.isFinite(angRaw) ? angRaw : REF_ANGLE;
   el.dv1Out.textContent = state.dv1.toFixed(2);
   el.angleOut.textContent = state.startAngle.toFixed(0);
 }
 
-// Живая подсказка под ползунком Δv1: какой апогей получится.
-function updateLiveHint() {
-  if (!el.dv1Hint) return;
-  const p = previewOrbit(state.dv1, state.startAngle);
-  el.dv1Hint.classList.remove("ok", "bad");
+// Ожидаемый промах при текущих dv1 и угле — без запуска анимации.
+function previewMiss(dv1, angleDeg) {
+  const res = orbitalElementsFromDv1(dv1, angleDeg);
+  if (!res.ok) return { kind: res.reason, debug: res.debug };
+  if (res.rApo < R_JUP) return { kind: "short", rApoAU: res.rApo / AU };
+  const tCross = timeToJupiterOrbit(res);
+  if (tCross < 0) return { kind: "short", rApoAU: res.rApo / AU };
+  const p = positionAtTime(res, tCross);
+  if (!p) return { kind: "short", rApoAU: res.rApo / AU };
+  const jp = jupiterPositionAtTime(tCross);
+  const dAng = Math.atan2(Math.sin(p.nu - jp.angle), Math.cos(p.nu - jp.angle));
+  return {
+    kind: "ok",
+    rApoAU: res.rApo / AU,
+    tCross,
+    missRad: Math.abs(dAng),
+    hit: Math.abs(dAng) <= HIT_WINDOW_RAD,
+    vHelio: res.vHelio,
+  };
+}
 
-  if (p.kind === "ok") {
-    const rA = p.rApoAU;
-    if (p.reachesJupiter) {
-      el.dv1Hint.classList.add("ok");
-      el.dv1Hint.textContent =
-        `Орбита достигает Юпитера: апогей ${rA.toFixed(2)} а.е. ` +
-        `(нужно ≥ 5.20). Гелиоцентрическая скорость ${p.vHelio.toFixed(1)} км/с.`;
-    } else {
-      el.dv1Hint.classList.add("bad");
-      el.dv1Hint.textContent =
-        `Апогей ${rA.toFixed(2)} а.е. — до Юпитера (5.20 а.е.) не долетает. ` +
-        `Увеличьте Δv₁.`;
-    }
-  } else if (p.kind === "hyperbola") {
+function updateHints() {
+  const p = previewMiss(state.dv1, state.startAngle);
+  el.dv1Hint.classList.remove("ok", "bad");
+  el.angleHint.classList.remove("ok", "bad");
+
+  if (p.kind === "hyperbola") {
     el.dv1Hint.classList.add("bad");
     el.dv1Hint.textContent =
       `Гипербола: скорость ${(p.debug.vHelio || 0).toFixed(1)} км/с ≥ ` +
       `скорости убегания от Солнца (~42.1 км/с). Уменьшите Δv₁ или угол.`;
-  } else if (p.kind === "escape") {
+    el.angleHint.textContent = "—";
+    return;
+  }
+  if (p.kind === "escape") {
+    el.dv1Hint.classList.add("bad");
+    el.dv1Hint.textContent = "Импульс слишком мал: не покидаем сферу Земли (нужно ≥ ~3.2 км/с).";
+    el.angleHint.textContent = "—";
+    return;
+  }
+  if (p.kind === "short") {
     el.dv1Hint.classList.add("bad");
     el.dv1Hint.textContent =
-      `Импульс слишком мал: не покидаем сферу Земли (нужно ≥ ~3.2 км/с).`;
+      `Апогей ${p.rApoAU.toFixed(2)} а.е. — до Юпитера (5.20 а.е.) не долетает. Увеличьте Δv₁.`;
+    el.angleHint.textContent = "Угол на форму орбиты почти не влияет — сначала увеличьте Δv₁.";
+    return;
+  }
+  // ok
+  el.dv1Hint.classList.add(p.hit ? "ok" : "bad");
+  el.dv1Hint.textContent =
+    `Апогей ${p.rApoAU.toFixed(2)} а.е., перелёт ~${Math.round(p.tCross)} сут, ` +
+    `скорость ${p.vHelio.toFixed(1)} км/с.`;
+
+  el.angleHint.classList.add(p.hit ? "ok" : "bad");
+  const missDeg = (p.missRad * 180 / Math.PI).toFixed(1);
+  if (p.hit) {
+    el.angleHint.textContent = `Попадание: промах ${missDeg}° при окне ±10°.`;
   } else {
-    el.dv1Hint.textContent = `Параметры дают вырожденную орбиту — измените Δv₁.`;
+    el.angleHint.textContent =
+      `Промах ${missDeg}° (окно ±10°). Попробуйте другой угол или нажмите «Подсказка».`;
   }
 }
 
@@ -402,6 +452,7 @@ function setTelemetryIdle() {
   el.tOut.textContent = "0";
   el.vOut.textContent = "—";
   el.dvOut.textContent = parseFloat(el.dv1.value).toFixed(2);
+  el.angOut.textContent = "0";
   el.dOut.textContent = "—";
   el.statusOut.textContent = "Ожидание запуска";
 }
@@ -417,49 +468,35 @@ function showBad(title, text) {
 function describeFailure(res) {
   const d = res.debug || {};
   const num = (x, p = 2) => (Number.isFinite(x) ? x.toFixed(p) : "—");
-
   if (res.reason === "escape") {
     return {
       title: "Старт невозможен: слишком мал импульс",
-      text:
-        `Импульса Δv₁ = ${num(d.dv, 2)} км/с недостаточно, чтобы ` +
-        `покинуть сферу Земли (нужно ≥ ~3.2 км/с). Увеличьте Δv₁.`,
+      text: `Импульса Δv₁ = ${num(d.dv, 2)} км/с недостаточно, чтобы покинуть сферу Земли (нужно ≥ ~3.2 км/с). Увеличьте Δv₁.`,
     };
   }
   if (res.reason === "hyperbola") {
     return {
       title: "Старт невозможен: вы улетаете из Солнечной системы",
-      text:
-        `При Δv₁ = ${num(d.dv, 2)} км/с гелиоцентрическая скорость ` +
-        `аппарата ${num(d.vHelio, 1)} км/с — это больше скорости убегания ` +
-        `от Солнца (~42.1 км/с). Чтобы двигаться по эллипсу к Юпитеру, ` +
-        `уменьшите Δv₁ (ориентир — 6.2–6.7 км/с).`,
+      text: `При Δv₁ = ${num(d.dv, 2)} км/с гелиоцентрическая скорость ${num(d.vHelio, 1)} км/с ≥ скорости убегания от Солнца (~42.1 км/с). Уменьшите Δv₁ к 6.2–6.7.`,
     };
   }
   return {
     title: "Старт невозможен: вырожденная орбита",
-    text:
-      `Параметры дают эксцентриситет ≥ 1 — не эллипс. ` +
-      `Поставьте Δv₁ ≈ 6.4 км/с и угол 0°.`,
+    text: "Параметры дают эксцентриситет ≥ 1. Поставьте Δv₁ ≈ 6.55 км/с и угол 0°.",
   };
 }
 
 function launch() {
   readParams();
-  updateLiveHint();
+  updateHints();
 
   cancelAnimationFrame(state.rafId);
   state.result = null;
   state.finished = false;
   state.t = 0;
-  state.jupiterAngle0 = JUPITER_START_ANGLE;
   state.angleAdjust = 0;
 
   const res = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
-  console.log("[launch] input:", {
-    dv1: state.dv1, angle: state.startAngle,
-  }, "result:", res.ok ? { ok: true, e: res.e, rApoAU: res.rApo / AU } : res);
-
   if (!res.ok) {
     state.el = null;
     state.running = false;
@@ -475,6 +512,7 @@ function launch() {
   el.result.classList.add("hidden");
   el.statusOut.textContent = "Полёт";
   el.vOut.textContent = res.vHelio.toFixed(1);
+  el.angOut.textContent = (state.startAngle + state.angleAdjust).toFixed(0);
   el.dOut.textContent = "—";
 
   state.lastFrame = performance.now();
@@ -506,6 +544,7 @@ function loop(now) {
       el.dOut.textContent = d.toFixed(1);
     }
     el.dvOut.textContent = state.dv1.toFixed(2);
+    el.angOut.textContent = (state.startAngle + state.angleAdjust).toFixed(0);
   }
 
   draw();
@@ -537,7 +576,6 @@ function finishMission(tCross, kind) {
 
   state.result = { success, missRad, missKm };
   el.statusOut.textContent = success ? "Успех" : "Неудача";
-
   el.result.classList.remove("hidden");
   el.result.classList.toggle("ok", success);
   el.result.classList.toggle("bad", !success);
@@ -552,17 +590,16 @@ function finishMission(tCross, kind) {
   } else if (kind === "short") {
     el.resultTitle.textContent = "Неудача: не долетели до Юпитера";
     el.resultText.textContent =
-      `Апогей: ${(orb.rApo / AU).toFixed(2)} а.е. (нужно ≥ 5.20). ` +
-      `Увеличьте Δv₁. ΔV: ${state.dv1.toFixed(2)} км/с.`;
+      `Апогей: ${(orb.rApo / AU).toFixed(2)} а.е. (нужно ≥ 5.20). Увеличьте Δv₁. ` +
+      `ΔV: ${state.dv1.toFixed(2)} км/с.`;
   } else {
     el.resultTitle.textContent = "Неудача: промах мимо окна Юпитера";
     el.resultText.textContent =
       `Перелёт: ${Math.floor(tCross)} сут. ` +
       `Промах: ${(missRad * 180 / Math.PI).toFixed(1)}° ` +
-      `(${Math.round(missKm).toLocaleString("ru-RU")} км; окно ±` +
-      `${(HIT_WINDOW_RAD * 180 / Math.PI).toFixed(0)}° / ` +
+      `(${Math.round(missKm).toLocaleString("ru-RU")} км; окно ±10° / ` +
       `${Math.round(HIT_WINDOW_KM).toLocaleString("ru-RU")} км). ` +
-      `Попробуйте другой угол старта или скорректируйте угол стрелками после запуска.`;
+      `Нажмите «Подсказка: подобрать угол» или крутите угол стрелками ← →.`;
   }
 
   draw();
@@ -576,11 +613,10 @@ function reset() {
   state.el = null;
   state.result = null;
   state.angleAdjust = 0;
-  state.jupiterAngle0 = JUPITER_START_ANGLE;
 
   el.result.classList.add("hidden");
   setTelemetryIdle();
-  updateLiveHint();
+  updateHints();
   draw();
 }
 
@@ -588,27 +624,35 @@ function reset() {
 
 function updateOutputs() {
   readParams();
-  updateLiveHint();
+  updateHints();
   if (!state.running && !state.finished) {
     el.dvOut.textContent = state.dv1.toFixed(2);
   }
+}
+
+// Коррекция угла после запуска: шаг 1°, диапазон ±180°.
+function applyAngleCorrection(deltaDeg) {
+  state.angleAdjust += deltaDeg;
+  // Не выходим за пределы, чтобы не улететь в гиперболу
+  state.angleAdjust = Math.max(-180, Math.min(180, state.angleAdjust));
+  const res = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
+  if (res.ok) state.el = res;
+  if (state.running) {
+    el.statusOut.textContent = `Полёт (угол ${state.angleAdjust >= 0 ? "+" : ""}${state.angleAdjust}°)`;
+  }
+  el.angOut.textContent = (state.startAngle + state.angleAdjust).toFixed(0);
+  draw();
 }
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
   const delta = e.key === "ArrowLeft" ? -1 : 1;
   if (state.running || state.finished) {
-    state.angleAdjust = Math.max(-30, Math.min(30, state.angleAdjust + delta));
-    const res = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
-    if (res.ok) state.el = res;
-    el.statusOut.textContent = state.finished
-      ? el.statusOut.textContent
-      : `Полёт (угол ${state.angleAdjust >= 0 ? "+" : ""}${state.angleAdjust}°)`;
-    draw();
+    applyAngleCorrection(delta);
     e.preventDefault();
   } else {
     const a = parseFloat(el.angle.value) + delta;
-    el.angle.value = String(Math.max(-30, Math.min(30, a)));
+    el.angle.value = String(Math.max(-180, Math.min(180, a)));
     updateOutputs();
     e.preventDefault();
   }
@@ -637,6 +681,31 @@ el.angle.addEventListener("input", updateOutputs);
 el.launchBtn.addEventListener("click", launch);
 el.resetBtn.addEventListener("click", reset);
 
+// Кнопка «Подсказка»: подобрать угол при текущем Δv₁
+el.hintBtn.addEventListener("click", () => {
+  readParams();
+  const best = findBestAngleForDv1(state.dv1);
+  if (!isFinite(best.miss)) {
+    // Не удалось найти: скорее всего, апогей < R_JUP — подскажем по Δv₁
+    el.angleHint.classList.remove("ok");
+    el.angleHint.classList.add("bad");
+    el.angleHint.textContent =
+      `При Δv₁ = ${state.dv1.toFixed(2)} км/с попасть нельзя — апогей меньше орбиты Юпитера. ` +
+      `Увеличьте Δv₁ до ~6.45–6.75.`;
+    return;
+  }
+  // Подставляем найденный угол
+  el.angle.value = String(Math.round(best.angle));
+  updateOutputs();
+  // Если летим — применяем как коррекцию
+  if (state.running || state.finished) {
+    state.angleAdjust = Math.round(best.angle) - state.startAngle;
+    const res = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
+    if (res.ok) state.el = res;
+  }
+  draw();
+});
+
 let touchStartX = null;
 el.canvas.addEventListener("touchstart", (e) => {
   if (!state.running && !state.finished) return;
@@ -647,11 +716,8 @@ el.canvas.addEventListener("touchmove", (e) => {
   const dx = e.touches[0].clientX - touchStartX;
   if (Math.abs(dx) < 10) return;
   const delta = dx > 0 ? 1 : -1;
-  state.angleAdjust = Math.max(-30, Math.min(30, state.angleAdjust + delta));
-  const res = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
-  if (res.ok) state.el = res;
+  applyAngleCorrection(delta);
   touchStartX = e.touches[0].clientX;
-  draw();
   e.preventDefault();
 }, { passive: false });
 el.canvas.addEventListener("touchend", () => { touchStartX = null; });
@@ -668,12 +734,10 @@ function scheduleResize() {
 }
 
 window.addEventListener("resize", scheduleResize);
-
 if (typeof ResizeObserver !== "undefined") {
   const ro = new ResizeObserver(scheduleResize);
   ro.observe(el.viewPanel);
 }
-
 window.addEventListener("load", scheduleResize);
 if (document.readyState === "complete" || document.readyState === "interactive") {
   scheduleResize();
@@ -681,7 +745,8 @@ if (document.readyState === "complete" || document.readyState === "interactive")
 
 /* ============================ Старт ============================ */
 
+initJupiterStartAngle();
 readParams();
 setTelemetryIdle();
-updateLiveHint();
+updateHints();
 scheduleResize();
