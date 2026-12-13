@@ -6,8 +6,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>Миссия Каллисто — v1.5</title>
-  <link rel="stylesheet" href="style.css?v=5" />
+  <title>Миссия Каллисто — v1.6</title>
+  <link rel="stylesheet" href="style.css?v=6" />
 </head>
 <body>
   <div class="app">
@@ -16,7 +16,7 @@
       <p class="subtitle">
         Упрощённая модель: импульсные приближения, патчированные коники,
         плоская задача двух тел. Без наклонений и возмущений.
-        <span class="ver">v1.5</span>
+        <span class="ver">v1.6</span>
       </p>
     </header>
 
@@ -26,10 +26,10 @@
 
         <div class="field">
           <label for="dv1">Импульс отлёта Δv₁ (км/с)</label>
-          <input type="range" id="dv1" min="3.0" max="8.0" step="0.05" value="6.40" />
+          <input type="range" id="dv1" min="3.0" max="8.0" step="0.05" value="6.55" />
           <div class="row">
             <button type="button" class="step" data-target="dv1" data-delta="-0.05" aria-label="Уменьшить импульс">−</button>
-            <output id="dv1Out">6.40</output>
+            <output id="dv1Out">6.55</output>
             <button type="button" class="step" data-target="dv1" data-delta="0.05" aria-label="Увеличить импульс">+</button>
           </div>
           <p class="hint-live" id="dv1Hint">—</p>
@@ -37,16 +37,18 @@
 
         <div class="field">
           <label for="angle">Угол старта (град)</label>
-          <input type="range" id="angle" min="-30" max="30" step="1" value="0" />
+          <input type="range" id="angle" min="-180" max="180" step="1" value="0" />
           <div class="row">
             <button type="button" class="step" data-target="angle" data-delta="-1" aria-label="Уменьшить угол">−</button>
             <output id="angleOut">0</output>
             <button type="button" class="step" data-target="angle" data-delta="1" aria-label="Увеличить угол">+</button>
           </div>
+          <p class="hint-live" id="angleHint">—</p>
         </div>
 
         <div class="actions">
           <button id="launchBtn" class="primary" type="button">Запустить моделирование</button>
+          <button id="hintBtn" class="secondary" type="button">Подсказка: подобрать угол</button>
           <button id="resetBtn" class="secondary" type="button">Заново</button>
         </div>
 
@@ -79,6 +81,7 @@
           <dt>Время</dt><dd><span id="tOut">0</span> сут</dd>
           <dt>Скорость</dt><dd><span id="vOut">—</span> км/с</dd>
           <dt>ΔV</dt><dd><span id="dvOut">—</span> км/с</dd>
+          <dt>Угол наведения</dt><dd><span id="angOut">0</span>°</dd>
           <dt>До Юпитера</dt><dd><span id="dOut">—</span> млн км</dd>
           <dt>Статус</dt><dd id="statusOut">Ожидание запуска</dd>
         </dl>
@@ -95,10 +98,10 @@
       по эллипсу, как в классической небесной механике, без учёта
       наклонений орбит и возмущений от других планет. Попадание в окно
       у Юпитера проверяется по углу — насколько аппарат «сбоку» от
-      планеты, когда пересекает её орбиту.
+      планеты, когда пересекает её орбиту. Окно попадания ±10°.
     </footer>
   </div>
 
-  <script src="script.js?v=5"></script>
+  <script src="script.js?v=6"></script>
 </body>
 </html>
