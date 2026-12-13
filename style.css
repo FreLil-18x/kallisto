@@ -25,7 +25,6 @@ html, body {
   overflow: hidden;
 }
 
-/* Корневой layout: строго 3 строки на весь экран */
 .app {
   height: 100vh;
   height: 100dvh;
@@ -56,7 +55,6 @@ html, body {
   text-overflow: ellipsis;
 }
 
-/* На телефоне — колонка; на ПК — три колонки */
 .layout {
   display: grid;
   gap: var(--gap);
@@ -213,7 +211,6 @@ button.step {
   line-height: 1.5;
 }
 
-/* Вью: канвас занимает всю доступную высоту, но квадратный */
 .view {
   display: flex;
   flex-direction: column;
@@ -229,13 +226,10 @@ button.step {
   background: #070b16;
   border-radius: 10px;
   touch-action: none;
-  /* Размер (px) проставит JS по факту измерений */
   width: 100px;
   height: 100px;
 }
-.view .legend {
-  flex: 0 0 auto;
-}
+.view .legend { flex: 0 0 auto; }
 
 .legend {
   display: flex;
@@ -289,13 +283,15 @@ button.step {
 .hidden { display: none; }
 
 .footnote {
-  padding: 6px clamp(10px, 2.4vw, 20px);
+  padding: 8px clamp(10px, 2.4vw, 20px);
   color: var(--muted);
   font-size: 0.72rem;
+  line-height: 1.35;
   border-top: 1px solid var(--line);
-  white-space: nowrap;
+  /* Раньше тут был nowrap + ellipsis: длинный текст обрезался.
+     Теперь подпись может занимать две строки и не обрезается. */
+  white-space: normal;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 @media (max-width: 899px) {
@@ -312,4 +308,5 @@ button.step {
   button { min-height: 40px; padding: 8px 10px; }
   button.step { width: 40px; }
   .telemetry dl { font-size: 0.8rem; }
+  .footnote { font-size: 0.68rem; }
 }
