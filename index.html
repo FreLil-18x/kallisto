@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Миссия Каллисто — v1.1</title>
+  <title>Миссия Каллисто — v1.2</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -58,10 +58,8 @@
         </details>
       </section>
 
-      <section class="panel view" aria-label="Визуализация траектории">
-        <div class="canvas-wrap">
-          <canvas id="sky" width="600" height="600"></canvas>
-        </div>
+      <section class="panel view" id="viewPanel" aria-label="Визуализация траектории">
+        <canvas id="sky"></canvas>
         <div class="legend">
           <span class="dot sun"></span> Солнце
           <span class="dot earth"></span> Земля
@@ -73,9 +71,9 @@
       <section class="panel telemetry" aria-label="Телеметрия">
         <h2>Телеметрия</h2>
         <dl>
-          <dt>Время с начала</dt><dd><span id="tOut">0</span> сут</dd>
+          <dt>Время</dt><dd><span id="tOut">0</span> сут</dd>
           <dt>Скорость</dt><dd><span id="vOut">—</span> км/с</dd>
-          <dt>Суммарный ΔV</dt><dd><span id="dvOut">—</span> км/с</dd>
+          <dt>ΔV</dt><dd><span id="dvOut">—</span> км/с</dd>
           <dt>До Юпитера</dt><dd><span id="dOut">—</span> млн км</dd>
           <dt>Статус</dt><dd id="statusOut">Ожидание запуска</dd>
         </dl>
