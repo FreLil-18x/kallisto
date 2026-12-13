@@ -9,6 +9,7 @@
   --bad: #ff6b6b;
   --line: #24304f;
   --radius: 14px;
+  --gap: 10px;
 }
 
 * { box-sizing: border-box; }
@@ -16,40 +17,58 @@
 html, body {
   margin: 0;
   padding: 0;
+  height: 100%;
   background: radial-gradient(1200px 800px at 70% 10%, #16204a 0%, var(--bg) 60%);
   color: var(--ink);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-text-size-adjust: 100%;
+  overflow: hidden;          /* без скролла: всё вписано в экран */
+}
+
+.app {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 0;
 }
 
 .topbar {
-  padding: 16px clamp(12px, 3vw, 28px);
+  padding: 8px clamp(10px, 2.4vw, 20px);
   border-bottom: 1px solid var(--line);
 }
 .topbar h1 {
-  margin: 0 0 6px;
-  font-size: clamp(1.2rem, 2.4vw, 1.8rem);
-  letter-spacing: 0.5px;
+  margin: 0 0 2px;
+  font-size: clamp(1rem, 2.2vw, 1.4rem);
+  letter-spacing: 0.4px;
 }
 .subtitle {
   margin: 0;
   color: var(--muted);
-  font-size: clamp(0.8rem, 1.6vw, 0.95rem);
-  max-width: 70ch;
+  font-size: clamp(0.72rem, 1.4vw, 0.85rem);
+  line-height: 1.3;
+  max-width: 90ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
+/* Сетка: на телефоне — колонка, на ПК — три колонки */
 .layout {
   display: grid;
-  gap: 14px;
-  padding: 14px;
+  gap: var(--gap);
+  padding: var(--gap);
+  min-height: 0;
   grid-template-columns: 1fr;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
 }
 
 @media (min-width: 900px) {
   .layout {
-    grid-template-columns: 320px 1fr 300px;
+    grid-template-columns: 300px minmax(0, 1fr) 280px;
+    grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "controls view telemetry";
-    align-items: start;
+    align-items: stretch;
   }
   .controls { grid-area: controls; }
   .view { grid-area: view; }
@@ -60,57 +79,68 @@ html, body {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 14px;
+  padding: 10px 12px;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+
+/* На телефоне телефония и параметры — компактные */
+@media (max-width: 899px) {
+  .panel { padding: 8px 10px; }
+  .controls { order: 0; }
+  .view { order: 1; }
+  .telemetry { order: 2; }
 }
 
 .controls h2, .telemetry h2 {
-  margin: 0 0 12px;
-  font-size: 1rem;
+  margin: 0 0 8px;
+  font-size: 0.85rem;
   color: var(--accent);
   text-transform: uppercase;
   letter-spacing: 1px;
 }
 
-.field { margin-bottom: 16px; }
+.field { margin-bottom: 10px; }
 .field label {
   display: block;
-  font-size: 0.9rem;
+  font-size: 0.82rem;
   color: var(--muted);
-  margin-bottom: 6px;
+  margin-bottom: 2px;
 }
 
 input[type="range"] {
   width: 100%;
-  height: 36px;
+  height: 32px;
   background: transparent;
   -webkit-appearance: none;
   appearance: none;
   touch-action: pan-y;
 }
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 8px;
+  height: 6px;
   border-radius: 999px;
   background: #223055;
 }
 input[type="range"]::-moz-range-track {
-  height: 8px;
+  height: 6px;
   border-radius: 999px;
   background: #223055;
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 28px;
-  height: 28px;
-  margin-top: -10px;
+  width: 24px;
+  height: 24px;
+  margin-top: -9px;
   border-radius: 50%;
   background: var(--accent);
   border: 3px solid #0b1020;
   box-shadow: 0 0 0 2px var(--accent);
 }
 input[type="range"]::-moz-range-thumb {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: var(--accent);
   border: 3px solid #0b1020;
@@ -119,24 +149,25 @@ input[type="range"]::-moz-range-thumb {
 .row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 6px;
+  gap: 8px;
+  margin-top: 2px;
 }
 .row output {
-  min-width: 64px;
+  min-width: 56px;
   text-align: center;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+  font-size: 0.95rem;
 }
 
 button {
   font: inherit;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid var(--line);
   background: #1b2547;
   color: var(--ink);
-  padding: 12px 14px;
-  min-height: 48px;
+  padding: 10px 12px;
+  min-height: 44px;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -145,9 +176,9 @@ button:active { transform: translateY(1px); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 button.step {
-  width: 48px;
+  width: 44px;
   padding: 0;
-  font-size: 1.2rem;
+  font-size: 1.15rem;
   line-height: 1;
 }
 
@@ -163,50 +194,62 @@ button.step {
 }
 .actions {
   display: grid;
-  gap: 10px;
-  margin: 8px 0 16px;
+  gap: 8px;
+  margin: 6px 0 10px;
 }
 
-.stub {
-  border-top: 1px dashed var(--line);
-  padding-top: 10px;
-}
-.stub h3 {
-  font-size: 0.85rem;
+.stub summary {
+  cursor: pointer;
   color: var(--muted);
-  margin: 0 0 8px;
+  font-size: 0.8rem;
   text-transform: uppercase;
   letter-spacing: 1px;
+  padding: 4px 0;
+  border-top: 1px dashed var(--line);
 }
 .stub ul {
-  margin: 0;
+  margin: 6px 0 0;
   padding-left: 18px;
   color: var(--muted);
-  font-size: 0.85rem;
-  line-height: 1.6;
+  font-size: 0.8rem;
+  line-height: 1.5;
 }
 
-.view canvas {
-  width: 100%;
-  height: auto;
-  display: block;
-  border-radius: 12px;
-  background: #070b16;
-  touch-action: none;
+/* Канвас: вписан в ячейку, квадрат по меньшей стороне */
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
 }
+.canvas-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.view canvas {
+  display: block;
+  background: #070b16;
+  border-radius: 10px;
+  touch-action: none;
+  max-width: 100%;
+  max-height: 100%;
+}
+
 .legend {
   display: flex;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
   align-items: center;
-  margin-top: 10px;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.75rem;
 }
 .dot {
   display: inline-block;
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   margin-right: 4px;
 }
@@ -214,19 +257,15 @@ button.step {
 .dot.earth { background: #5ad1ff; }
 .dot.jupiter { background: #ff9f43; }
 .dot.ship { background: #ffffff; }
-.hint {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 0.85rem;
-}
 
 .telemetry dl {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 8px 12px;
+  gap: 4px 10px;
   margin: 0;
+  font-size: 0.85rem;
 }
-.telemetry dt { color: var(--muted); font-size: 0.9rem; }
+.telemetry dt { color: var(--muted); }
 .telemetry dd {
   margin: 0;
   text-align: right;
@@ -235,14 +274,15 @@ button.step {
 }
 
 .result {
-  margin-top: 14px;
-  padding: 12px;
-  border-radius: 12px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
   border: 1px solid var(--line);
   background: #0f1730;
+  font-size: 0.85rem;
 }
-.result h3 { margin: 0 0 6px; }
-.result p { margin: 0; color: var(--muted); }
+.result h3 { margin: 0 0 4px; font-size: 0.95rem; }
+.result p { margin: 0; color: var(--muted); line-height: 1.35; }
 .result.ok { border-color: var(--ok); }
 .result.ok h3 { color: var(--ok); }
 .result.bad { border-color: var(--bad); }
@@ -250,14 +290,21 @@ button.step {
 .hidden { display: none; }
 
 .footnote {
-  padding: 14px;
+  padding: 6px clamp(10px, 2.4vw, 20px);
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.72rem;
   border-top: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* Телефон: чуть компактнее отступы, но всё по ширине */
-@media (max-width: 600px) {
-  .layout { padding: 10px; gap: 10px; }
-  .panel { padding: 12px; }
+/* Очень узкие экраны: ещё компактнее */
+@media (max-width: 480px) {
+  .layout { gap: 6px; padding: 6px; }
+  .panel { padding: 6px 8px; }
+  .topbar { padding: 6px 8px; }
+  .field { margin-bottom: 6px; }
+  button { min-height: 40px; padding: 8px 10px; }
+  button.step { width: 40px; }
 }
