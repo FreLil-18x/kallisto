@@ -1,7 +1,7 @@
 "use strict";
 
 /* =====================================================================
-   Модель (v1.2): плоская задача двух тел вокруг Солнца.
+   Модель (v1.3): плоская задача двух тел вокруг Солнца.
 
    Геометрия старта:
    - r-вектор аппарата направлен от Солнца по +X (перигелий на +X).
@@ -10,7 +10,10 @@
        vx = v_inf * sin(theta)                (радиальная компонента)
        vy = V_EARTH + v_inf * cos(theta)      (тангенциальная)
      При theta=0 vRad=0, vTan = V_EARTH+v_inf → h>0, эллипс.
-   Угол theta — небольшой, ±30°.
+
+   orbitalElementsFromDv1 возвращает:
+     { ok: true, ... }  — если орбита валидная (0 <= e < 1)
+     { ok: false, reason: "escape" | "hyperbola" | "degenerate", vInf?, e? }
    ===================================================================== */
 
 // --- Константы ---
@@ -70,41 +73,52 @@ const el = {
 /* ============================ Физика ============================ */
 
 function orbitalElementsFromDv1(dv1, startAngleDeg) {
-  const dv = Math.max(dv1, 0);
+  // Защита от NaN на входе — чтобы не улетать в "гипербола" из-за мусора.
+  const dv = Number.isFinite(dv1) ? Math.max(dv1, 0) : 0;
+
   const vOrbPlus = V_ORB_EARTH + dv;
   const vInfSq = vOrbPlus * vOrbPlus - V_ESC_EARTH * V_ESC_EARTH;
-  if (vInfSq <= 0) return null; // не покидаем сферу Земли
-
+  if (!(vInfSq > 0)) {
+    return { ok: false, reason: "escape", vInfSq };
+  }
   const vInf = Math.sqrt(vInfSq);
-  const theta = (startAngleDeg * Math.PI) / 180;
 
-  // Радиальная и тангенциальная компоненты гелиоцентрической скорости
+  const theta = (startAngleDeg * Math.PI) / 180;
   const vRad = vInf * Math.sin(theta);
   const vTan = V_EARTH + vInf * Math.cos(theta);
 
+  // Тангенциальная скорость должна быть направлена по орбите,
+  // иначе h может получиться слишком мал и e → 1.
   const r = R_EARTH;
   const v2 = vRad * vRad + vTan * vTan;
 
   const energy = v2 / 2 - MU_SUN / r;
-  if (!isFinite(energy) || energy >= 0) return null; // гипербола
+  if (!isFinite(energy) || energy >= 0) {
+    return { ok: false, reason: "hyperbola", vInf, energy };
+  }
 
   const aSemi = -MU_SUN / (2 * energy);
-  const h = r * vTan; // h != 0 при theta=0, т.к. vTan = V_EARTH+vInf > 0
+  const h = r * vTan;
   const eSq = 1 + (2 * energy * h * h) / (MU_SUN * MU_SUN);
-  if (!isFinite(eSq) || eSq < 0) return null;
+  if (!isFinite(eSq) || eSq < 0) {
+    return { ok: false, reason: "degenerate", eSq };
+  }
   const e = Math.sqrt(eSq);
-  if (!(e >= 0 && e < 1)) return null;
+  if (!(e >= 0 && e < 1)) {
+    return { ok: false, reason: "degenerate", e };
+  }
 
   const periodSec = 2 * Math.PI * Math.sqrt(Math.pow(aSemi, 3) / MU_SUN);
   const periodDays = periodSec / 86400;
 
   return {
+    ok: true,
     aSemi, e, h, energy,
     vHelio: Math.sqrt(v2),
     periodDays,
     rPeri: aSemi * (1 - e),
     rApo: aSemi * (1 + e),
-    startAngle: theta, // поворот эллипса вокруг Солнца
+    startAngle: theta,
   };
 }
 
@@ -120,7 +134,6 @@ function solveKepler(M, e) {
   return E;
 }
 
-// Положение на орбите. Важно: перигелий на +X, поворот на orb.startAngle.
 function positionAtTime(orb, tDays) {
   if (!orb || !isFinite(tDays)) return null;
   const n = (2 * Math.PI) / orb.periodDays;
@@ -175,8 +188,6 @@ function timeToJupiterOrbit(orb) {
 
 const view = { cx: 0, cy: 0, scale: 1, w: 0, h: 0 };
 
-// Измеряем свободное место под канвас в .view панели:
-// ширина панели минус padding, высота панели минус высота легенды и padding.
 function resizeCanvas() {
   const panel = el.viewPanel;
   if (!panel) return;
@@ -189,7 +200,6 @@ function resizeCanvas() {
   const legend = panel.querySelector(".legend");
   const legendH = legend ? legend.getBoundingClientRect().height : 0;
 
-  // Доступное место под canvas внутри панели
   const availW = Math.max(80, panelRect.width - padX);
   const availH = Math.max(80, panelRect.height - padY - legendH - gap);
 
@@ -226,21 +236,18 @@ function draw() {
   drawCircleOrbit(R_EARTH, "rgba(90,209,255,0.35)");
   drawCircleOrbit(R_JUP, "rgba(255,159,67,0.35)");
 
-  // Солнце
   const s = worldToScreen(0, 0);
   ctx.beginPath();
   ctx.arc(s.sx, s.sy, Math.max(5, w * 0.01), 0, Math.PI * 2);
   ctx.fillStyle = "#ffd166";
   ctx.fill();
 
-  // Земля (стартовая точка на орбите)
   const earth = worldToScreen(R_EARTH, 0);
   ctx.beginPath();
   ctx.arc(earth.sx, earth.sy, Math.max(4, w * 0.008), 0, Math.PI * 2);
   ctx.fillStyle = "#5ad1ff";
   ctx.fill();
 
-  // Юпитер
   const jp = jupiterPositionAtTime(state.t);
   const jps = worldToScreen(jp.x, jp.y);
   ctx.beginPath();
@@ -248,10 +255,8 @@ function draw() {
   ctx.fillStyle = "#ff9f43";
   ctx.fill();
 
-  // Окно-скобка снаружи орбиты
   drawWindowArc(jp.angle);
 
-  // Траектория + аппарат
   if (state.el) {
     drawTrajectory(state.el);
     const p = positionAtTime(state.el, state.t);
@@ -329,9 +334,12 @@ function drawTrajectory(orb) {
 
 /* ============================ Логика игры ============================ */
 
+// Читаем параметры строго из ползунков в момент вызова.
 function readParams() {
-  state.dv1 = parseFloat(el.dv1.value);
-  state.startAngle = parseFloat(el.angle.value);
+  const dvRaw = el.dv1 ? parseFloat(el.dv1.value) : NaN;
+  const angRaw = el.angle ? parseFloat(el.angle.value) : NaN;
+  state.dv1 = Number.isFinite(dvRaw) ? dvRaw : 9.0;
+  state.startAngle = Number.isFinite(angRaw) ? angRaw : 0;
   el.dv1Out.textContent = state.dv1.toFixed(1);
   el.angleOut.textContent = state.startAngle.toFixed(0);
 }
@@ -353,7 +361,9 @@ function showBad(title, text) {
 }
 
 function launch() {
+  // Берём параметры заново — прямо из ползунков, свежие.
   readParams();
+
   cancelAnimationFrame(state.rafId);
   state.result = null;
   state.finished = false;
@@ -361,25 +371,45 @@ function launch() {
   state.jupiterAngle0 = JUPITER_START_ANGLE;
   state.angleAdjust = 0;
 
-  const orb = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
-  if (!orb) {
+  const res = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
+
+  // Разбираем причину отказа и показываем ПРАВИЛЬНЫЙ текст.
+  if (!res.ok) {
     state.el = null;
     state.running = false;
     el.statusOut.textContent = "Старт невозможен";
-    showBad("Старт невозможен",
-      "Импульса Δv₁ недостаточно, чтобы покинуть сферу Земли " +
-      "(нужно ≥ ~3.2 км/с), либо орбита получилась гиперболической " +
-      "(слишком большой угол). Измените Δv₁ или угол.");
+
+    if (res.reason === "escape") {
+      showBad("Старт невозможен",
+        `Импульса Δv₁ = ${state.dv1.toFixed(1)} км/с недостаточно, ` +
+        `чтобы покинуть сферу Земли (нужно ≥ ~3.2 км/с). ` +
+        `Увеличьте Δv₁ и запустите снова.`);
+    } else if (res.reason === "hyperbola") {
+      showBad("Старт невозможен",
+        `При Δv₁ = ${state.dv1.toFixed(1)} км/с и угле ` +
+        `${state.startAngle}° орбита получается гиперболической ` +
+        `(энергия ≥ 0). Уменьшите угол старта (ближе к 0°) ` +
+        `или снизьте Δv₁.`);
+    } else {
+      showBad("Старт невозможен",
+        `При этих параметрах орбита вырождается (эксцентриситет ≥ 1). ` +
+        `Попробуйте Δv₁ ближе к 8–10 км/с и угол 0°.`);
+    }
     draw();
     return;
   }
 
-  state.el = orb;
+  // Орбита валидная — запускаем.
+  state.el = res;
   state.running = true;
   el.result.classList.add("hidden");
   el.statusOut.textContent = "Полёт";
-  el.vOut.textContent = orb.vHelio.toFixed(1);
+  el.vOut.textContent = res.vHelio.toFixed(1);
   el.dOut.textContent = "—";
+
+  // Для отладки: если что-то не так, в консоли видно реальные значения.
+  console.log("[launch] dv1 =", state.dv1, "angle =", state.startAngle,
+              "e =", res.e.toFixed(3), "rApo/a.e. =", (res.rApo / AU).toFixed(3));
 
   state.lastFrame = performance.now();
   state.rafId = requestAnimationFrame(loop);
@@ -501,8 +531,8 @@ document.addEventListener("keydown", (e) => {
   const delta = e.key === "ArrowLeft" ? -1 : 1;
   if (state.running || state.finished) {
     state.angleAdjust = Math.max(-30, Math.min(30, state.angleAdjust + delta));
-    const orb = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
-    if (orb) state.el = orb;
+    const res = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
+    if (res.ok) state.el = res;
     el.statusOut.textContent = state.finished
       ? el.statusOut.textContent
       : `Полёт (угол ${state.angleAdjust >= 0 ? "+" : ""}${state.angleAdjust}°)`;
@@ -527,8 +557,8 @@ document.querySelectorAll("button.step").forEach((btn) => {
     input.value = String(Math.max(min, Math.min(max, val)));
     updateOutputs();
     if (state.running || state.finished) {
-      const orb = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
-      if (orb) state.el = orb;
+      const res = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
+      if (res.ok) state.el = res;
     }
     draw();
   });
@@ -539,7 +569,6 @@ el.angle.addEventListener("input", updateOutputs);
 el.launchBtn.addEventListener("click", launch);
 el.resetBtn.addEventListener("click", reset);
 
-// Свайп = коррекция угла после запуска
 let touchStartX = null;
 el.canvas.addEventListener("touchstart", (e) => {
   if (!state.running && !state.finished) return;
@@ -551,8 +580,8 @@ el.canvas.addEventListener("touchmove", (e) => {
   if (Math.abs(dx) < 10) return;
   const delta = dx > 0 ? 1 : -1;
   state.angleAdjust = Math.max(-30, Math.min(30, state.angleAdjust + delta));
-  const orb = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
-  if (orb) state.el = orb;
+  const res = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
+  if (res.ok) state.el = res;
   touchStartX = e.touches[0].clientX;
   draw();
   e.preventDefault();
@@ -572,16 +601,13 @@ function scheduleResize() {
 
 window.addEventListener("resize", scheduleResize);
 
-// Наблюдаем за размером панели .view — самый надёжный способ
 if (typeof ResizeObserver !== "undefined") {
   const ro = new ResizeObserver(scheduleResize);
   ro.observe(el.viewPanel);
 }
 
-// После первой разметки
 window.addEventListener("load", scheduleResize);
 if (document.readyState === "complete" || document.readyState === "interactive") {
-  // Если DOM уже разобран (например, скрипт внизу) — сразу планируем
   scheduleResize();
 }
 
@@ -589,5 +615,4 @@ if (document.readyState === "complete" || document.readyState === "interactive")
 
 readParams();
 setTelemetryIdle();
-// Первая отрисовка — только после того, как браузер посчитал лейаут:
 scheduleResize();
