@@ -6,13 +6,13 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>Миссия Каллисто — v2.2</title>
-  <link rel="stylesheet" href="style.css?v=9" />
+  <title>Миссия Каллисто — v2.3</title>
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
-      <h1>Миссия Каллисто <span class="ver">v2.2</span></h1>
+      <h1>Миссия Каллисто <span class="ver">v2.3</span></h1>
     </header>
 
     <main class="layout">
@@ -112,6 +112,7 @@
           <dt>Время</dt><dd><span id="tOut">0</span> сут</dd>
           <dt>Скорость</dt><dd><span id="vOut">—</span> км/с</dd>
           <dt>ΔV потрачено</dt><dd><span id="dvOut">0.00</span> км/с</dd>
+          <dt>ΔV-бюджет</dt><dd><span id="dvBudgetOut">—</span> км/с</dd>
           <dt>Топливо</dt><dd><span id="fuelOut">—</span> %</dd>
           <dt>До Юпитера</dt><dd><span id="dJupOut">—</span> млн км</dd>
           <dt>Статус</dt><dd id="statusOut">Ожидание запуска</dd>
@@ -126,11 +127,11 @@
 
     <footer class="footnote">
       Учебная игра. Физика упрощена: импульсные приближения, патчированные коники,
-      плоская задача двух тел. Гравманёвр — идеальный гиперболический пролёт,
-      топливо — по Циолковскому (Isp ≈ 320 с).
+      плоская задача двух тел. Гравманёвр — идеальный гиперболический пролёт.
+      Двигатель условный (Isp ≈ 900 с) — как у проектов ядерных буксиров.
     </footer>
   </div>
 
-  <script src="script.js?v=9"></script>
+  <script src="script.js?v=10"></script>
 </body>
 </html>
