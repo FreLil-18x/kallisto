@@ -6,8 +6,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>Миссия Каллисто — v1.4</title>
-  <link rel="stylesheet" href="style.css?v=4" />
+  <title>Миссия Каллисто — v1.5</title>
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body>
   <div class="app">
@@ -16,7 +16,7 @@
       <p class="subtitle">
         Упрощённая модель: импульсные приближения, патчированные коники,
         плоская задача двух тел. Без наклонений и возмущений.
-        <span class="ver">v1.4</span>
+        <span class="ver">v1.5</span>
       </p>
     </header>
 
@@ -26,12 +26,13 @@
 
         <div class="field">
           <label for="dv1">Импульс отлёта Δv₁ (км/с)</label>
-          <input type="range" id="dv1" min="3.0" max="12.0" step="0.1" value="9.0" />
+          <input type="range" id="dv1" min="3.0" max="8.0" step="0.05" value="6.40" />
           <div class="row">
-            <button type="button" class="step" data-target="dv1" data-delta="-0.1" aria-label="Уменьшить импульс">−</button>
-            <output id="dv1Out">9.0</output>
-            <button type="button" class="step" data-target="dv1" data-delta="0.1" aria-label="Увеличить импульс">+</button>
+            <button type="button" class="step" data-target="dv1" data-delta="-0.05" aria-label="Уменьшить импульс">−</button>
+            <output id="dv1Out">6.40</output>
+            <button type="button" class="step" data-target="dv1" data-delta="0.05" aria-label="Увеличить импульс">+</button>
           </div>
+          <p class="hint-live" id="dv1Hint">—</p>
         </div>
 
         <div class="field">
@@ -98,6 +99,6 @@
     </footer>
   </div>
 
-  <script src="script.js?v=4"></script>
+  <script src="script.js?v=5"></script>
 </body>
 </html>
