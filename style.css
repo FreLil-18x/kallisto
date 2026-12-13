@@ -166,7 +166,6 @@ input[type="range"]::-moz-range-thumb {
   font-size: 0.95rem;
 }
 
-/* Живая подсказка под ползунком Δv1: что за апогей получается */
 .hint-live {
   margin: 4px 0 0;
   font-size: 0.75rem;
