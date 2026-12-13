@@ -1,1 +1,100 @@
-код
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Миссия Каллисто — v1</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>Миссия Каллисто</h1>
+    <p class="subtitle">
+      Упрощённая модель: импульсные приближения, патчированные коники,
+      плоская задача двух тел. Без наклонений и возмущений.
+    </p>
+  </header>
+
+  <main class="layout">
+    <!-- Панель параметров -->
+    <section class="panel controls" aria-label="Параметры миссии">
+      <h2>Параметры</h2>
+
+      <div class="field">
+        <label for="dv1">Импульс отлёта Δv₁ (км/с)</label>
+        <input type="range" id="dv1" min="3.0" max="12.0" step="0.1" value="8.0" />
+        <div class="row">
+          <button type="button" class="step" data-target="dv1" data-delta="-0.1" aria-label="Уменьшить импульс">−</button>
+          <output id="dv1Out">8.0</output>
+          <button type="button" class="step" data-target="dv1" data-delta="0.1" aria-label="Увеличить импульс">+</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="angle">Угол старта (град)</label>
+        <input type="range" id="angle" min="-30" max="30" step="1" value="0" />
+        <div class="row">
+          <button type="button" class="step" data-target="angle" data-delta="-1" aria-label="Уменьшить угол">−</button>
+          <output id="angleOut">0</output>
+          <button type="button" class="step" data-target="angle" data-delta="1" aria-label="Увеличить угол">+</button>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="launchBtn" class="primary" type="button">Запустить моделирование</button>
+        <button id="resetBtn" class="secondary" type="button">Заново</button>
+      </div>
+
+      <div class="stub">
+        <h3>Следующие этапы (скоро)</h3>
+        <ul>
+          <li>Коррекции на перелёте</li>
+          <li>Прибытие к Юпитеру</li>
+          <li>Гравитационный манёвр у Юпитера</li>
+          <li>Переход к Каллисто</li>
+          <li>Торможение у Каллисто</li>
+          <li>Финальная коррекция</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Визуализация -->
+    <section class="panel view" aria-label="Визуализация траектории">
+      <canvas id="sky" width="720" height="720"></canvas>
+      <div class="legend">
+        <span class="dot sun"></span> Солнце
+        <span class="dot earth"></span> Земля
+        <span class="dot jupiter"></span> Юпитер
+        <span class="dot ship"></span> Аппарат
+      </div>
+      <p class="hint">
+        После запуска угол можно править стрелками ← → или кнопками под ползунком (свайп по полю — на телефоне).
+      </p>
+    </section>
+
+    <!-- Телеметрия -->
+    <section class="panel telemetry" aria-label="Телеметрия">
+      <h2>Телеметрия</h2>
+      <dl>
+        <dt>Время с начала</dt><dd><span id="tOut">0</span> сут</dd>
+        <dt>Скорость (гелиоцентр.)</dt><dd><span id="vOut">0.0</span> км/с</dd>
+        <dt>Суммарный ΔV</dt><dd><span id="dvOut">0.0</span> км/с</dd>
+        <dt>До Юпитера</dt><dd><span id="dOut">—</span> млн км</dd>
+        <dt>Статус</dt><dd id="statusOut">Ожидание запуска</dd>
+      </dl>
+
+      <div id="result" class="result hidden" role="status" aria-live="polite">
+        <h3 id="resultTitle"></h3>
+        <p id="resultText"></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footnote">
+    Это учебная игра. Числа условные, физика упрощена и объяснима:
+    эллипс Кеплера вокруг Солнца, окно у Юпитера — по углу.
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
