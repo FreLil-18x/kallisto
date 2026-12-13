@@ -4,17 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <title>Миссия Каллисто — v2.0</title>
-  <link rel="stylesheet" href="style.css?v=7" />
+  <title>Миссия Каллисто — v2.1</title>
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
-      <h1>Миссия Каллисто <span class="ver">v2.0</span></h1>
-      <p class="subtitle" id="subtitle">
-        Импульсные приближения, патчированные коники, плоская задача.
-        Все этапы: старт, перелёт, коррекции, гравманёвр, Каллисто.
-      </p>
+      <h1>Миссия Каллисто <span class="ver">v2.1</span></h1>
     </header>
 
     <main class="layout">
@@ -44,7 +40,7 @@
         </div>
 
         <div class="field">
-          <label for="perijove">3. Перицентр гравманёвра у Юпитера (км над облаками)</label>
+          <label for="perijove">3. Перицентр гравманёвра (км над Юпитером)</label>
           <input type="range" id="perijove" min="5000" max="500000" step="1000" value="50000" />
           <div class="row">
             <button type="button" class="step" data-target="perijove" data-delta="-5000">−</button>
@@ -55,7 +51,7 @@
         </div>
 
         <div class="field">
-          <label for="jupAngle">4. Направление пролёта у Юпитера (град)</label>
+          <label for="jupAngle">4. Направление пролёта (град)</label>
           <input type="range" id="jupAngle" min="-180" max="180" step="1" value="0" />
           <div class="row">
             <button type="button" class="step" data-target="jupAngle" data-delta="-1">−</button>
@@ -106,14 +102,16 @@
 
       <section class="panel telemetry" aria-label="Телеметрия">
         <h2>Телеметрия</h2>
+
+        <div id="phaseBadge" class="phase-badge">Ожидание запуска</div>
+        <div class="progress-wrap"><div id="progressBar" class="progress-bar"></div></div>
+
         <dl>
-          <dt>Этап</dt><dd id="phaseOut">—</dd>
           <dt>Время</dt><dd><span id="tOut">0</span> сут</dd>
           <dt>Скорость</dt><dd><span id="vOut">—</span> км/с</dd>
           <dt>ΔV потрачено</dt><dd><span id="dvOut">0.00</span> км/с</dd>
           <dt>Топливо</dt><dd><span id="fuelOut">—</span> %</dd>
           <dt>До Юпитера</dt><dd><span id="dJupOut">—</span> млн км</dd>
-          <dt>До Каллисто</dt><dd><span id="dCalOut">—</span> млн км</dd>
           <dt>Статус</dt><dd id="statusOut">Ожидание запуска</dd>
         </dl>
 
@@ -126,11 +124,11 @@
 
     <footer class="footnote">
       Учебная игра. Физика упрощена: импульсные приближения, патчированные коники,
-      плоская задача двух тел, без наклонений и возмущений. Гравманёвр —
-      идеальный гиперболический пролёт, топливо — по Циолковскому (Isp ≈ 320 с).
+      плоская задача двух тел. Гравманёвр — идеальный гиперболический пролёт,
+      топливо — по Циолковскому (Isp ≈ 320 с).
     </footer>
   </div>
 
-  <script src="script.js?v=7"></script>
+  <script src="script.js?v=8"></script>
 </body>
 </html>
