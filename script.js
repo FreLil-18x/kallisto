@@ -1,19 +1,21 @@
 "use strict";
 
 /* =====================================================================
-   Миссия Каллисто — v2.2.
+   Миссия Каллисто — v2.3.
 
-   Исправление против v2.1: ошибка "showBad is not defined".
-   Причины могли быть две:
-     (a) кэш браузера отдавал старый script.js под новым HTML;
-     (b) порядок объявлений + отсутствие защиты при инициализации.
-   Теперь:
-     - версия в URL (?v=9) гарантированно сбрасывает кэш;
-     - все вспомогательные функции объявлены ДО launch();
-     - launch() обёрнут в try/catch — если что-то падает, в телеметрии
-       появляется сообщение, а не тишина;
-     - при инициализации проверяется наличие всех el.* и пишется в консоль,
-       если чего-то нет.
+   Ключевое исправление против v2.2: баланс топлива.
+   Раньше при Isp=320с, M0=5000, M_DRY=800 максимальный ΔV был
+   VE*ln(M0/M_DRY) = 3.14*ln(6.25) ≈ 5.75 км/с, а старт требовал 6.55 —
+   отсюда "не хватает топлива" на дефолтных параметрах.
+
+   Теперь Isp=900с, M0=6000, M_DRY=1500:
+   VE ≈ 8.83 км/с, ΔV_max = 8.83*ln(4) ≈ 12.24 км/с.
+   Хватает на старт (6.55) + торможение (1.85) + коррекции с запасом.
+
+   Также:
+   - В телеметрии виден ΔV-бюджет (сколько всего доступно).
+   - В подсказке под Δv1 — хватает ли на него топлива.
+   - Сообщение при нехватке теперь конкретное: "максимум X.XX км/с".
    ===================================================================== */
 
 /* -------- Константы -------- */
@@ -42,11 +44,13 @@ const CALL_ORBIT_TARGET = 3000;
 const CALL_ORBIT_TOL = 1500;
 const FINAL_EFF = 0.5;
 
-const M0 = 5000;
-const M_DRY = 800;
-const ISP = 320;
-const G0 = 9.80665e-3;
-const VE = ISP * G0;
+// --- Баланс топлива (исправлено в v2.3) ---
+const M0 = 6000;             // стартовая масса, кг
+const M_DRY = 1500;          // сухая масса, кг
+const ISP = 900;             // с (условный ядерный двигатель)
+const G0 = 9.80665e-3;       // км/с^2
+const VE = ISP * G0;         // ≈ 8.826 км/с
+const DV_MAX = VE * Math.log(M0 / M_DRY); // ≈ 12.2 км/с
 
 const DAYS_PER_SECOND = 150;
 const MIN_PHASE_SEC = 2.0;
@@ -108,6 +112,7 @@ const el = {
   tOut: document.getElementById("tOut"),
   vOut: document.getElementById("vOut"),
   dvOut: document.getElementById("dvOut"),
+  dvBudgetOut: document.getElementById("dvBudgetOut"),
   fuelOut: document.getElementById("fuelOut"),
   dJupOut: document.getElementById("dJupOut"),
   statusOut: document.getElementById("statusOut"),
@@ -116,7 +121,6 @@ const el = {
   resultText: document.getElementById("resultText"),
 };
 
-// Диагностика при старте: чего не хватает в DOM
 (function checkDom() {
   const missing = [];
   for (const k of Object.keys(el)) {
@@ -125,14 +129,15 @@ const el = {
   if (missing.length) {
     console.warn("[init] отсутствуют в DOM:", missing);
   } else {
-    console.log("[init] все DOM-элементы на месте, версия v2.2");
+    console.log("[init] все DOM-элементы на месте, версия v2.3");
+    console.log("[init] ΔV-бюджет:", DV_MAX.toFixed(2), "км/с");
   }
 })();
 
-/* ============================ Вспомогательные (до launch!) ============================ */
+/* ============================ Вспомогательные ============================ */
 
 function showBad(title, text) {
-  if (!el.result) { console.error("showBad: нет el.result"); return; }
+  if (!el.result) return;
   el.result.classList.remove("hidden");
   el.result.classList.remove("ok");
   el.result.classList.add("bad");
@@ -141,7 +146,7 @@ function showBad(title, text) {
 }
 
 function showOk(title, text) {
-  if (!el.result) { console.error("showOk: нет el.result"); return; }
+  if (!el.result) return;
   el.result.classList.remove("hidden");
   el.result.classList.remove("bad");
   el.result.classList.add("ok");
@@ -160,11 +165,16 @@ function failureText(reason) {
 
 function fuelAfterDeltaV(mCurrent, dv) {
   if (dv <= 0) return mCurrent;
-  return Math.max(M_DRY, mCurrent * Math.exp(-dv / VE));
+  return Math.max(0, mCurrent * Math.exp(-dv / VE));
 }
 function fuelPct() {
   const usable = M0 - M_DRY;
   return Math.max(0, Math.min(100, ((state.fuel - M_DRY) / usable) * 100));
+}
+// Сколько ΔV можно ещё выжать из текущего остатка топлива
+function remainingDvBudget() {
+  if (state.fuel <= M_DRY) return 0;
+  return VE * Math.log(state.fuel / M_DRY);
 }
 function spendDv(dv) {
   if (dv <= 0) return true;
@@ -320,13 +330,8 @@ function computeFlyby(vHelioIn, jupPos, hpKm) {
   const sinR = Math.sin(delta);
   const rx2 = rx * cosR - ry * sinR;
   const ry2 = rx * sinR + ry * cosR;
-
   const vHelioOut = Math.hypot(vJx + rx2, vJy + ry2);
-  return {
-    ok: true, vInf,
-    deltaDeg: (delta * 180) / Math.PI,
-    vHelioIn, vHelioOut,
-  };
+  return { ok: true, vInf, deltaDeg: (delta * 180) / Math.PI, vHelioIn, vHelioOut };
 }
 
 function computeJupiterToCallisto(hpKm) {
@@ -336,11 +341,7 @@ function computeJupiterToCallisto(hpKm) {
   const a = (rp + ra) / 2;
   const periodSec = 2 * Math.PI * Math.sqrt(Math.pow(a, 3) / MU_JUP);
   const vAp = Math.sqrt(MU_JUP * (2 / ra - 1 / a));
-  return {
-    ok: true, a, periodSec,
-    tTransferDays: (periodSec / 2) / 86400,
-    rp, ra, vAp,
-  };
+  return { ok: true, a, periodSec, tTransferDays: (periodSec / 2) / 86400, rp, ra, vAp };
 }
 
 function computeBrakeAtCallisto(vInfAtCall, hOrbitKm) {
@@ -379,10 +380,7 @@ function planMission() {
   const brakeInfo = computeBrakeAtCallisto(vInfAtCall, CALL_ORBIT_TARGET);
   const finalDv = (state.finalCorr / 1000) * FINAL_EFF;
 
-  return {
-    ok: true, orb, tCross, pJup, jup, missAng,
-    flyby, j2c, vInfAtCall, brakeInfo, finalDv,
-  };
+  return { ok: true, orb, tCross, pJup, jup, missAng, flyby, j2c, vInfAtCall, brakeInfo, finalDv };
 }
 
 /* ============================ Канвас ============================ */
@@ -562,11 +560,37 @@ function updateHints() {
   if (el.angleHint) el.angleHint.textContent = "Наведение на Юпитер (авто при запуске).";
   if (el.perijoveHint) el.perijoveHint.textContent = "Меньше — сильнее поворот. 5000–50000 км — сильно.";
   if (el.jupAngleHint) el.jupAngleHint.textContent = "Пока не влияет на успех.";
-  if (el.brakeHint) el.brakeHint.textContent = "Ориентир ~1.85 км/с для орбиты 3000 км.";
+
+  // Торможение: показываем требуемое и хватает ли ΔV-бюджета
+  if (el.brakeHint) {
+    const plan = planMission();
+    if (plan.ok) {
+      const req = plan.brakeInfo.required;
+      const leftAfterStart = DV_MAX - state.dv1;
+      const needTotal = state.dv1 + state.brake + (state.finalCorr / 1000);
+      el.brakeHint.classList.remove("ok", "bad");
+      if (needTotal <= DV_MAX) {
+        el.brakeHint.classList.add("ok");
+        el.brakeHint.textContent = `Требуется ~${req.toFixed(2)}. Хватает (нужно всего ${needTotal.toFixed(2)} из ${DV_MAX.toFixed(2)}).`;
+      } else {
+        el.brakeHint.classList.add("bad");
+        el.brakeHint.textContent = `Требуется ~${req.toFixed(2)}. НЕ хватает: нужно ${needTotal.toFixed(2)}, доступно ${DV_MAX.toFixed(2)}.`;
+      }
+    } else {
+      el.brakeHint.textContent = `Ориентир ~1.85 км/с для орбиты 3000 км.`;
+    }
+  }
   if (el.finalHint) el.finalHint.textContent = "Малый импульс, чтобы попасть в допуск ±1500 км.";
 }
 
-/* ============================ Запуск (защищённый) ============================ */
+function updateBudgetDisplay() {
+  if (el.dvBudgetOut) {
+    const left = remainingDvBudget();
+    el.dvBudgetOut.textContent = `${left.toFixed(2)} / ${DV_MAX.toFixed(2)}`;
+  }
+}
+
+/* ============================ Запуск ============================ */
 
 function launch() {
   try {
@@ -602,11 +626,25 @@ function launch() {
       return;
     }
 
+    // Проверка топлива с осмысленным сообщением
+    if (state.dv1 > DV_MAX + 1e-6) {
+      state.running = false;
+      if (el.statusOut) el.statusOut.textContent = "Старт невозможен";
+      setPhase("idle", 0);
+      showBad("Не хватает топлива",
+        `Стартовый импульс ${state.dv1.toFixed(2)} км/с больше доступного бюджета ` +
+        `${DV_MAX.toFixed(2)} км/с (Isp = ${ISP} с, M0 = ${M0} кг, сухая ${M_DRY} кг). ` +
+        `Уменьшите Δv₁.`);
+      draw();
+      return;
+    }
     if (!spendDv(state.dv1)) {
       state.running = false;
       if (el.statusOut) el.statusOut.textContent = "Старт невозможен";
       setPhase("idle", 0);
-      showBad("Не хватает топлива", "Стартовый импульс израсходовал бы весь запас.");
+      showBad("Не хватает топлива",
+        `Стартовый импульс ${state.dv1.toFixed(2)} км/с израсходовал бы весь запас. ` +
+        `Доступно ${DV_MAX.toFixed(2)} км/с.`);
       draw();
       return;
     }
@@ -668,7 +706,8 @@ function loop(now) {
   } else if (state.phase === "callisto-approach") {
     if (elapsedPhase >= state.phaseDurationReal) {
       console.log("[phase] at Callisto, brake =", state.brake.toFixed(2),
-        "required =", plan.brakeInfo.required.toFixed(2));
+        "required =", plan.brakeInfo.required.toFixed(2),
+        "fuel =", Math.round(fuelPct()) + "%");
       if (!spendDv(state.brake)) {
         finishMission("no-fuel-brake");
         return;
@@ -697,6 +736,7 @@ function updateTelemetry() {
   if (el.tOut) el.tOut.textContent = Math.floor(state.t);
   if (el.dvOut) el.dvOut.textContent = state.dvSpent.toFixed(2);
   if (el.fuelOut) el.fuelOut.textContent = Math.round(fuelPct()).toString();
+  updateBudgetDisplay();
 
   if (state.elHelio && state.phase === "to-jupiter") {
     const p = positionAtTime(state.elHelio, state.t);
@@ -736,7 +776,8 @@ function finishMission(kind) {
   } else if (kind === "no-fuel-brake") {
     if (el.statusOut) el.statusOut.textContent = "Неудача";
     showBad("Неудача: нет топлива на торможение",
-      `На торможение ${state.brake.toFixed(2)} км/с не хватает топлива.`);
+      `На торможение ${state.brake.toFixed(2)} км/с не хватает топлива ` +
+      `(осталось ${remainingDvBudget().toFixed(2)} км/с бюджета).`);
   } else if (kind === "orbit-miss") {
     if (el.statusOut) el.statusOut.textContent = "Неудача";
     const req = plan.brakeInfo ? plan.brakeInfo.required.toFixed(2) : "?";
@@ -775,6 +816,7 @@ function reset() {
   setPhase("idle", 0);
   if (el.progressBar) el.progressBar.style.width = "0%";
   updateHints();
+  updateBudgetDisplay();
   draw();
 }
 
@@ -783,6 +825,7 @@ function reset() {
 function updateOutputs() {
   readParams();
   updateHints();
+  updateBudgetDisplay();
 }
 
 document.querySelectorAll("button.step").forEach((btn) => {
@@ -834,4 +877,5 @@ if (document.readyState === "complete" || document.readyState === "interactive")
 readParams();
 setPhase("idle", 0);
 updateHints();
+updateBudgetDisplay();
 scheduleResize();
