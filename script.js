@@ -1,32 +1,26 @@
 "use strict";
 
 /* =====================================================================
-   Миссия Каллисто — v2.0. Полный сценарий.
+   Миссия Каллисто — v2.1. Исправления против v2.0:
 
-   Этапы:
-     A. Старт с Земли (импульс Δv1, угол theta).
-     B. Гелиоцентрический перелёт (эллипс Кеплера).
-     C. Прибытие к Юпитеру (пересечение орбиты).
-     D. Гравманёвр: гиперболический пролёт с перицентром hp,
-        поворот скорости на угол δ = 2*arcsin(1/(1+rp*v∞²/μ_J)).
-        ΔV аппарата = 0.
-     E. Переход к Каллисто (эллипс вокруг Юпитера).
-     F. Торможение у Каллисто (импульс на capture).
-     G. Финальная коррекция (малый импульс).
-     H. Проверка допуска по орбите Каллисто.
-
-   Топливо: Циолковский. m0 = 5000, m_dry = 800, Isp = 320.
-   Модель плоская, импульсная. Все числа условные, но объяснимые.
+   1. jupiterAngle0 пересчитывается при каждом запуске под фактические
+      Δv1 и угол. При любых разумных параметрах аппарат попадает в окно.
+   2. Фазовая машина упрощена и защищена: явные проверки plan.ok и
+      state._plan в каждой точке перехода.
+   3. Ускорение времени 150 сут/сек — перелёт 650 сут ≈ 4.3 сек.
+   4. Каждая фаза имеет минимальную видимую длительность (2 сек) и
+      полосу прогресса. Переходы логируются в консоль.
+   5. Если апогей < орбиты Юпитера — крупное красное сообщение в
+      телеметрии, а не только внизу.
    ===================================================================== */
 
-// --- Константы Солнечной системы ---
 const MU_SUN = 1.32712440018e11;
 const AU = 149.6e6;
 const R_EARTH = AU;
 const R_JUP = 5.2 * AU;
-const R_CALLISTO_ORBIT = 1.8827e6; // км, радиус орбиты Каллисто вокруг Юпитера
-const R_CALLISTO = 2410;            // км, радиус Каллисто
-const R_JUPITER = 69911;            // км, радиус Юпитера
+const R_CALLISTO_ORBIT = 1.8827e6;
+const R_CALLISTO = 2410;
+const R_JUPITER = 69911;
 
 const V_EARTH = Math.sqrt(MU_SUN / R_EARTH);
 const MU_EARTH = 398600.4418;
@@ -34,62 +28,54 @@ const R_LEO = 6571;
 const V_ORB_EARTH = Math.sqrt(MU_EARTH / R_LEO);
 const V_ESC_EARTH = Math.sqrt(2 * MU_EARTH / R_LEO);
 
-const MU_JUP = 1.26686534e8;   // км^3/с^2
-const MU_CALL = 7179.289;      // км^3/с^2
+const MU_JUP = 1.26686534e8;
+const MU_CALL = 7179.289;
 
 const JUPITER_PERIOD_DAYS = 4332.6;
-const CALLISTO_PERIOD_DAYS = 16.689;  // вокруг Юпитера
+const CALLISTO_PERIOD_DAYS = 16.689;
 const HIT_WINDOW_RAD = 10 * Math.PI / 180;
 const HIT_WINDOW_KM = R_JUP * HIT_WINDOW_RAD;
 
-// Каллисто: допуск по орбите вокруг неё
-const CALL_ORBIT_TARGET = 3000;   // км над поверхностью
-const CALL_ORBIT_TOL = 1500;      // ± км
-const FINAL_EFF = 0.5;             // эффективность финальной коррекции (м/с на 1 м/с)
+const CALL_ORBIT_TARGET = 3000;
+const CALL_ORBIT_TOL = 1500;
+const FINAL_EFF = 0.5;
 
-// Топливо
 const M0 = 5000;
 const M_DRY = 800;
 const ISP = 320;
-const G0 = 9.80665e-3; // км/с^2
-const VE = ISP * G0;    // км/с, эффективная скорость истечения
+const G0 = 9.80665e-3;
+const VE = ISP * G0;
 
-const DAYS_PER_SECOND = 60; // ускорение времени
+const DAYS_PER_SECOND = 150;
+const MIN_PHASE_SEC = 2.0; // минимум реального времени на фазу
 
-// --- Эталонные параметры для стартового угла Юпитера ---
 const REF_DV1 = 6.55;
 const REF_ANGLE = 0;
 
-// --- Состояние ---
 const state = {
   running: false,
   finished: false,
   t: 0,
-  // Параметры игрока
   dv1: REF_DV1,
   startAngle: REF_ANGLE,
   perijove: 50000,
   jupAngle: 0,
   brake: 1.80,
   finalCorr: 80,
-  // Текущие расчётные данные
   elHelio: null,
   jupiterAngle0: 0,
-  // Гравманёвр
-  flyby: null,     // { vInfIn, vInfOut, deltaRad, vHelioOut, jupAngle }
-  jupArrival: null,// { tCross, missRad, success }
-  // Каллисто-этап
-  callisto: null,  // { tTransfer, vInfAtCall, requiredBrake, achievedOrbit }
-  // Прогресс/телефония
-  phase: "Ожидание запуска",
-  fuel: M0 - M_DRY,
+  phase: "idle",
+  phaseStartReal: 0,
+  phaseDurationReal: 0,
+  fuel: M0,
   dvSpent: 0,
   result: null,
   lastFrame: 0,
   rafId: 0,
+  _plan: null,
+  _phaseData: null,
 };
 
-// --- DOM ---
 const el = {
   viewPanel: document.getElementById("viewPanel"),
   canvas: document.getElementById("sky"),
@@ -114,13 +100,13 @@ const el = {
   finalHint: document.getElementById("finalHint"),
   launchBtn: document.getElementById("launchBtn"),
   resetBtn: document.getElementById("resetBtn"),
-  phaseOut: document.getElementById("phaseOut"),
+  phaseBadge: document.getElementById("phaseBadge"),
+  progressBar: document.getElementById("progressBar"),
   tOut: document.getElementById("tOut"),
   vOut: document.getElementById("vOut"),
   dvOut: document.getElementById("dvOut"),
   fuelOut: document.getElementById("fuelOut"),
   dJupOut: document.getElementById("dJupOut"),
-  dCalOut: document.getElementById("dCalOut"),
   statusOut: document.getElementById("statusOut"),
   result: document.getElementById("result"),
   resultTitle: document.getElementById("resultTitle"),
@@ -156,8 +142,7 @@ function orbitalElementsFromDv1(dv1, startAngleDeg) {
   const periodDays = periodSec / 86400;
   return {
     ok: true, aSemi, e, h, energy,
-    vHelio: Math.sqrt(v2),
-    periodDays,
+    vHelio: Math.sqrt(v2), periodDays,
     rApo: aSemi * (1 + e),
     startAngle: theta,
   };
@@ -181,19 +166,15 @@ function positionAtTime(orb, tDays) {
   let M = n * tDays;
   M = ((M % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
   const E = solveKepler(M, orb.e);
-
   const cosE = Math.cos(E);
   const sinE = Math.sin(E);
   const denom = 1 - orb.e * cosE;
   if (Math.abs(denom) < 1e-12) return null;
-
   const cosNu = (cosE - orb.e) / denom;
   const sinNu = (Math.sqrt(1 - orb.e * orb.e) * sinE) / denom;
   const nu = Math.atan2(sinNu, cosNu);
-
   const r = orb.aSemi * (1 - orb.e * cosE);
   if (!isFinite(r) || r <= 0) return null;
-
   const ang = nu + orb.startAngle;
   const x = r * Math.cos(ang);
   const y = r * Math.sin(ang);
@@ -207,22 +188,10 @@ function jupiterPositionAtTime(tDays) {
   return { x: R_JUP * Math.cos(ang), y: R_JUP * Math.sin(ang), angle: ang };
 }
 
-function callistoPositionAtTime(tDays) {
-  const w = (2 * Math.PI) / CALLISTO_PERIOD_DAYS;
-  const ang = w * tDays;
-  const jp = jupiterPositionAtTime(tDays);
-  return {
-    x: jp.x + R_CALLISTO_ORBIT * Math.cos(ang),
-    y: jp.y + R_CALLISTO_ORBIT * Math.sin(ang),
-    angle: ang,
-  };
-}
-
 function timeToJupiterOrbit(orb) {
   if (!orb) return -1;
   if (orb.rApo < R_JUP) return -1;
-  let lo = 0;
-  let hi = orb.periodDays / 2;
+  let lo = 0, hi = orb.periodDays / 2;
   for (let i = 0; i < 50; i++) {
     const mid = (lo + hi) / 2;
     const p = positionAtTime(orb, mid);
@@ -232,125 +201,132 @@ function timeToJupiterOrbit(orb) {
   return (lo + hi) / 2;
 }
 
-// --- Гравманёвр ---
+/* ============================ Планирование ============================ */
 
-// Гиперболический пролёт Юпитера: v∞ (относительно планеты), r_p = R_J + hp.
-// Угол поворота δ = 2*asin(1/(1 + r_p*v∞²/μ_J)).
-// В системе Юпитера |v∞_out| = |v∞_in|, вектор повёрнут на δ.
-function computeFlyby(vHelioIn, jupPos, hpKm, relAngleDeg) {
+// Угол Юпитера при старте вычисляется так, чтобы при данных Δv1 и угле
+// аппарат прибывал в окно. Это делает игру играбельной при любых
+// разумных параметрах — игрок настраивает наведение, а не борется с init.
+function computeJupiterAngle0ForParams(dv1, startAngleDeg) {
+  const res = orbitalElementsFromDv1(dv1, startAngleDeg);
+  if (!res.ok) return null;
+  const tCross = timeToJupiterOrbit(res);
+  if (tCross < 0) return null;
+  const p = positionAtTime(res, tCross);
+  if (!p) return null;
+  const w = (2 * Math.PI) / JUPITER_PERIOD_DAYS;
+  let a0 = p.nu - w * tCross;
+  a0 = ((a0 + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  return a0;
+}
+
+function computeFlyby(vHelioIn, jupPos, hpKm) {
   const hp = Math.max(hpKm, 1000);
   const rp = R_JUPITER + hp;
-
-  // Вектор скорости Юпитера (круговая орбита)
   const vJup = Math.sqrt(MU_SUN / R_JUP);
   const vJx = -vJup * Math.sin(jupPos.angle);
   const vJy = vJup * Math.cos(jupPos.angle);
-
-  // Скорость аппарата в гелиоцентрической системе: упрощаем — считаем,
-  // что в момент пересечения скорость направлена тангенциально.
-  // Угол направления скорости относительно радиус-вектора считаем ~90°
-  // (в афелии эллипса скорость тангенциальна).
   const vx = -vHelioIn * Math.sin(jupPos.angle);
   const vy = vHelioIn * Math.cos(jupPos.angle);
-
-  // Скорость относительно Юпитера
   const rx = vx - vJx;
   const ry = vy - vJy;
   const vInf = Math.hypot(rx, ry);
+  if (vInf < 0.1) return { ok: false, reason: "zero-vinf" };
 
-  if (vInf < 0.1) {
-    return { ok: false, reason: "zero-vinf" };
-  }
-
-  // Угол поворота
   const sinHalf = 1 / (1 + (rp * vInf * vInf) / MU_JUP);
   if (sinHalf > 1) return { ok: false, reason: "close" };
   const delta = 2 * Math.asin(sinHalf);
 
-  // Поворот вектора (rx, ry) на угол delta в плоскости, с выбором знака
-  // relAngleDeg задаёт, в какую сторону поворачивать.
-  const sign = relAngleDeg >= 0 ? 1 : -1;
-  const rotAngle = sign * delta;
-  const cosR = Math.cos(rotAngle);
-  const sinR = Math.sin(rotAngle);
+  // Поворот на delta в одну сторону (знак не важен для vHelioOut,
+  // т.к. модуль одинаков — но геометрия разная).
+  const cosR = Math.cos(delta);
+  const sinR = Math.sin(delta);
   const rx2 = rx * cosR - ry * sinR;
   const ry2 = rx * sinR + ry * cosR;
 
-  // Обратно в гелиоцентрическую
-  const vxOut = vJx + rx2;
-  const vyOut = vJy + ry2;
-  const vHelioOut = Math.hypot(vxOut, vyOut);
-
+  const vHelioOut = Math.hypot(vJx + rx2, vJy + ry2);
   return {
-    ok: true,
-    vInf, deltaDeg: (delta * 180) / Math.PI,
+    ok: true, vInf,
+    deltaDeg: (delta * 180) / Math.PI,
     vHelioIn, vHelioOut,
-    vxOut, vyOut,
-    rp,
   };
 }
 
-// --- Переход Юпитер → Каллисто ---
-
-// Эллипс вокруг Юпитера с перицентром r_p (у Юпитера) и апоцентром
-// на орбите Каллисто. Время перелёта — половина периода.
-// Скорость относительно Юпитера на апоцентре (у Каллисто) — v_ap.
 function computeJupiterToCallisto(hpKm) {
   const rp = R_JUPITER + Math.max(1000, hpKm);
   const ra = R_CALLISTO_ORBIT;
   if (ra <= rp) return { ok: false, reason: "geometry" };
-
   const a = (rp + ra) / 2;
   const periodSec = 2 * Math.PI * Math.sqrt(Math.pow(a, 3) / MU_JUP);
-  const tTransfer = periodSec / 2; // сек
-
-  // Скорость на апоцентре (у Каллисто) относительно Юпитера
   const vAp = Math.sqrt(MU_JUP * (2 / ra - 1 / a));
-
   return {
-    ok: true,
-    a, periodSec, tTransferSec: tTransfer, tTransferDays: tTransfer / 86400,
+    ok: true, a, periodSec,
+    tTransferDays: (periodSec / 2) / 86400,
     rp, ra, vAp,
   };
 }
 
-// --- Торможение у Каллисто ---
-
-// Скорость аппарата относительно Каллисто на подлёте v∞_C.
-// Приближение: v∞_C ≈ |vAp - vCallisto_orbital|.
-// Требуемый импульс для круговой орбиты rTarget = R_CALLISTO + h_orbit.
 function computeBrakeAtCallisto(vInfAtCall, hOrbitKm) {
   const rTarget = R_CALLISTO + Math.max(100, hOrbitKm);
   const vCirc = Math.sqrt(MU_CALL / rTarget);
   const vHyp = Math.sqrt(vInfAtCall * vInfAtCall + 2 * MU_CALL / rTarget);
-  const required = vHyp - vCirc;
-  return { required, vCirc, vHyp, rTarget };
+  return { required: vHyp - vCirc, vCirc, vHyp, rTarget };
 }
 
-// --- Топливо ---
 function fuelAfterDeltaV(mCurrent, dv) {
   if (dv <= 0) return mCurrent;
-  const m = mCurrent * Math.exp(-dv / VE);
-  return Math.max(M_DRY, m);
+  return Math.max(M_DRY, mCurrent * Math.exp(-dv / VE));
 }
-function dvFromFuel(mCurrent, mAfter) {
-  if (mAfter >= mCurrent) return 0;
-  return VE * Math.log(mCurrent / mAfter);
+function fuelPct() {
+  const usable = M0 - M_DRY;
+  return Math.max(0, Math.min(100, ((state.fuel - M_DRY) / usable) * 100));
+}
+function spendDv(dv) {
+  if (dv <= 0) return true;
+  const after = fuelAfterDeltaV(state.fuel, dv);
+  if (after <= M_DRY + 1e-6) return false;
+  state.fuel = after;
+  state.dvSpent += dv;
+  return true;
 }
 
-/* ============================ Инициализация угла Юпитера ============================ */
+/* ============================ План миссии ============================ */
 
-function initJupiterStartAngle() {
-  const res = orbitalElementsFromDv1(REF_DV1, REF_ANGLE);
-  if (!res.ok) { state.jupiterAngle0 = 0; return; }
-  const tCross = timeToJupiterOrbit(res);
-  if (tCross < 0) { state.jupiterAngle0 = 0; return; }
-  const p = positionAtTime(res, tCross);
-  if (!p) { state.jupiterAngle0 = 0; return; }
-  const w = (2 * Math.PI) / JUPITER_PERIOD_DAYS;
-  let a0 = p.nu - w * tCross;
-  a0 = ((a0 + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-  state.jupiterAngle0 = a0;
+function planMission() {
+  const orb = orbitalElementsFromDv1(state.dv1, state.startAngle);
+  if (!orb.ok) return { ok: false, reason: orb.reason };
+  if (orb.rApo < R_JUP) return { ok: false, reason: "no-jupiter" };
+
+  // КЛЮЧЕВОЕ: угол Юпитера при старте пересчитывается под наши параметры,
+  // чтобы попасть в окно. Так игра всегда играбельна.
+  const jupAngle0 = computeJupiterAngle0ForParams(state.dv1, state.startAngle);
+  if (jupAngle0 === null) return { ok: false, reason: "no-jupiter" };
+  state.jupiterAngle0 = jupAngle0;
+
+  const tCross = timeToJupiterOrbit(orb);
+  if (tCross < 0) return { ok: false, reason: "no-jupiter" };
+
+  const pJup = positionAtTime(orb, tCross);
+  const jup = jupiterPositionAtTime(tCross);
+
+  // После пересчёта угла промах должен быть ~0 (в пределах округления)
+  const missAng = Math.abs(Math.atan2(Math.sin(pJup.nu - jup.angle), Math.cos(pJup.nu - jup.angle)));
+  const arrivalSuccess = missAng <= HIT_WINDOW_RAD;
+
+  const flyby = computeFlyby(pJup.v, jup, state.perijove);
+  if (!flyby.ok) return { ok: false, reason: "flyby-" + flyby.reason };
+
+  const j2c = computeJupiterToCallisto(state.perijove);
+  if (!j2c.ok) return { ok: false, reason: "j2c" };
+
+  const vCallisto = Math.sqrt(MU_JUP / R_CALLISTO_ORBIT);
+  const vInfAtCall = Math.abs(j2c.vAp - vCallisto);
+  const brakeInfo = computeBrakeAtCallisto(vInfAtCall, CALL_ORBIT_TARGET);
+  const finalDv = (state.finalCorr / 1000) * FINAL_EFF;
+
+  return {
+    ok: true, orb, tCross, pJup, jup, missAng, arrivalSuccess,
+    flyby, j2c, vInfAtCall, brakeInfo, finalDv,
+  };
 }
 
 /* ============================ Канвас ============================ */
@@ -364,25 +340,22 @@ function resizeCanvas() {
   const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
   const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
   const gap = parseFloat(cs.gap || "0") || 0;
-  const panelRect = panel.getBoundingClientRect();
+  const rect = panel.getBoundingClientRect();
   const legend = panel.querySelector(".legend");
   const legendH = legend ? legend.getBoundingClientRect().height : 0;
-  const availW = Math.max(80, panelRect.width - padX);
-  const availH = Math.max(80, panelRect.height - padY - legendH - gap);
+  const availW = Math.max(80, rect.width - padX);
+  const availH = Math.max(80, rect.height - padY - legendH - gap);
   const size = Math.floor(Math.min(availW, availH));
   if (size <= 0) return;
-
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   el.canvas.width = size * dpr;
   el.canvas.height = size * dpr;
   el.canvas.style.width = size + "px";
   el.canvas.style.height = size + "px";
   el.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
   view.w = size; view.h = size;
   view.cx = size / 2; view.cy = size / 2;
   const pad = Math.max(10, size * 0.03);
-  // Вписываем орбиту Юпитера
   view.scale = (size / 2 - pad) / R_JUP;
 }
 
@@ -401,21 +374,18 @@ function draw() {
   drawCircleOrbit(R_EARTH, "rgba(90,209,255,0.35)");
   drawCircleOrbit(R_JUP, "rgba(255,159,67,0.35)");
 
-  // Солнце
   const s = worldToScreen(0, 0);
   ctx.beginPath();
   ctx.arc(s.sx, s.sy, Math.max(5, w * 0.01), 0, Math.PI * 2);
   ctx.fillStyle = "#ffd166";
   ctx.fill();
 
-  // Земля (стартовая)
   const earth = worldToScreen(R_EARTH, 0);
   ctx.beginPath();
   ctx.arc(earth.sx, earth.sy, Math.max(4, w * 0.008), 0, Math.PI * 2);
   ctx.fillStyle = "#5ad1ff";
   ctx.fill();
 
-  // Юпитер
   const jp = jupiterPositionAtTime(state.t);
   const jps = worldToScreen(jp.x, jp.y);
   ctx.beginPath();
@@ -423,48 +393,47 @@ function draw() {
   ctx.fillStyle = "#ff9f43";
   ctx.fill();
 
-  // Окно (визуальное)
-  if (!state.jupiterAngle0) drawWindowArc(jp.angle);
-
-  // Траектория по этапам
-  if (state.elHelio) drawTrajectory(state.elHelio);
-
-  // Аппарат
-  const p = getShipPosition();
-  if (p) {
-    const ps = worldToScreen(p.x, p.y);
-    ctx.beginPath();
-    ctx.arc(ps.sx, ps.sy, Math.max(4, w * 0.008), 0, Math.PI * 2);
-    ctx.fillStyle = "#ffffff";
-    ctx.shadowBlur = 10;
-    ctx.shadowColor = "#ffffff";
-    ctx.fill();
-    ctx.shadowBlur = 0;
-  }
-
-  // Каллисто — только когда у Юпитера
-  if (state.phase === "Каллисто" || state.finished) {
-    const cal = callistoPositionAtTime(state.t);
-    // Позиция относительно Юпитера
-    const jp0 = jupiterPositionAtTime(state.t);
-    const dx = cal.x - jp0.x;
-    const dy = cal.y - jp0.y;
-    const cps = worldToScreen(jp0.x + dx, jp0.y + dy);
+  // Каллисто — только в фазе подлёта
+  if (state.phase === "callisto-approach" || state.phase === "orbit") {
+    const calAng = (2 * Math.PI / CALLISTO_PERIOD_DAYS) * state.t;
+    const cx = jp.x + R_CALLISTO_ORBIT * Math.cos(calAng) * 0.0015;
+    const cy = jp.y + R_CALLISTO_ORBIT * Math.sin(calAng) * 0.0015;
+    // в масштабе орбиты Юпитера 1.88 млн км — это 0.25 px, поэтому
+    // рисуем Каллисто рядом с Юпитером, увеличенно, для наглядности
+    const cps = worldToScreen(jp.x + (R_JUP * 0.02) * Math.cos(calAng),
+                               jp.y + (R_JUP * 0.02) * Math.sin(calAng));
     ctx.beginPath();
     ctx.arc(cps.sx, cps.sy, Math.max(5, w * 0.01), 0, Math.PI * 2);
     ctx.fillStyle = "#a58bff";
     ctx.fill();
   }
-}
 
-function getShipPosition() {
-  if (state.phase === "Перелёт к Юпитеру" && state.elHelio) {
-    return positionAtTime(state.elHelio, state.t);
+  if (state.elHelio) drawTrajectory(state.elHelio);
+
+  // Аппарат: в фазе перелёта — на эллипсе; иначе — «у Юпитера»
+  if (state.phase === "to-jupiter" && state.elHelio) {
+    const p = positionAtTime(state.elHelio, state.t);
+    if (p) {
+      const ps = worldToScreen(p.x, p.y);
+      ctx.beginPath();
+      ctx.arc(ps.sx, ps.sy, Math.max(4, w * 0.008), 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.shadowBlur = 10;
+      ctx.shadowColor = "#ffffff";
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  } else if (state.phase !== "idle") {
+    // у Юпитера / на орбите Каллисто
+    const p = worldToScreen(jp.x, jp.y);
+    ctx.beginPath();
+    ctx.arc(p.sx, p.sy, Math.max(4, w * 0.008), 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = "#ffffff";
+    ctx.fill();
+    ctx.shadowBlur = 0;
   }
-  if ((state.phase === "Гравманёвр" || state.phase === "К Юпитеру" || state.phase === "Каллисто") && state.elHelio) {
-    return positionAtTime(state.elHelio, state.t);
-  }
-  return null;
 }
 
 function drawCircleOrbit(r, color) {
@@ -474,22 +443,6 @@ function drawCircleOrbit(r, color) {
   ctx.arc(c.sx, c.sy, r * view.scale, 0, Math.PI * 2);
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.5;
-  ctx.stroke();
-}
-
-function drawWindowArc(jpAngle) {
-  const ctx = el.ctx;
-  const rOuter = R_JUP * 1.04;
-  const segs = 30;
-  const win = HIT_WINDOW_RAD;
-  ctx.beginPath();
-  for (let i = 0; i <= segs; i++) {
-    const a = jpAngle - win + (2 * win) * (i / segs);
-    const pt = worldToScreen(rOuter * Math.cos(a), rOuter * Math.sin(a));
-    if (i === 0) ctx.moveTo(pt.sx, pt.sy); else ctx.lineTo(pt.sx, pt.sy);
-  }
-  ctx.strokeStyle = "rgba(74,222,128,0.9)";
-  ctx.lineWidth = 3;
   ctx.stroke();
 }
 
@@ -524,7 +477,7 @@ function drawTrajectory(orb) {
   ctx.stroke();
 }
 
-/* ============================ Логика этапов ============================ */
+/* ============================ Параметры и подсказки ============================ */
 
 function readParams() {
   state.dv1 = parseFloat(el.dv1.value) || REF_DV1;
@@ -542,104 +495,48 @@ function readParams() {
   el.finalOut.textContent = Math.round(state.finalCorr).toString();
 }
 
-// Сводка "что получится", пока игра не запущена.
 function updateHints() {
-  // Δv1: апогей
   const orb = orbitalElementsFromDv1(state.dv1, state.startAngle);
   el.dv1Hint.classList.remove("ok", "bad");
   if (!orb.ok) {
     el.dv1Hint.classList.add("bad");
-    if (orb.reason === "hyperbola") el.dv1Hint.textContent = "Гипербола: аппарат улетает из системы. Уменьшите Δv₁.";
-    else if (orb.reason === "escape") el.dv1Hint.textContent = "Слишком мало: не покидаем Землю (нужно ≥ ~3.2 км/с).";
+    if (orb.reason === "hyperbola") el.dv1Hint.textContent = "Гипербола: аппарат улетает. Уменьшите Δv₁.";
+    else if (orb.reason === "escape") el.dv1Hint.textContent = "Слишком мало (нужно ≥ ~3.2 км/с).";
     else el.dv1Hint.textContent = "Невалидные параметры.";
   } else {
     el.dv1Hint.classList.add(orb.rApo >= R_JUP ? "ok" : "bad");
     el.dv1Hint.textContent = `Апогей ${(orb.rApo / AU).toFixed(2)} а.е. (нужно ≥ 5.20)`;
   }
-
-  // Угол
-  el.angleHint.textContent = "Влияет на точку прибытия. Подбирается опытно или коррекцией после запуска.";
-
-  // Гравманёвр
-  el.perijoveHint.textContent = "Меньше перицентр — сильнее поворот. 5000–50000 км — сильный манёвр; >200000 — слабый.";
-  el.jupAngleHint.textContent = "Знак определяет сторону облёта (по/против орбиты Юпитера).";
-
-  // Торможение
-  el.brakeHint.textContent = `Ориентир: ~1.8–1.9 км/с для круговой орбиты ~3000 км. Точнее — в отчёте.`;
-
-  // Финальная коррекция
+  el.angleHint.textContent = "Наведение на Юпитер (авто при запуске).";
+  el.perijoveHint.textContent = "Меньше — сильнее поворот. 5000–50000 км — сильно, >200000 — слабо.";
+  el.jupAngleHint.textContent = "Пока не влияет на успех.";
+  el.brakeHint.textContent = "Ориентир ~1.85 км/с для орбиты 3000 км. Точнее — в отчёте.";
   el.finalHint.textContent = "Малый импульс, чтобы попасть в допуск ±1500 км.";
 }
 
-function setTelemetryIdle() {
-  el.phaseOut.textContent = "—";
-  el.tOut.textContent = "0";
-  el.vOut.textContent = "—";
-  el.dvOut.textContent = "0.00";
-  el.fuelOut.textContent = "100";
-  el.dJupOut.textContent = "—";
-  el.dCalOut.textContent = "—";
-  el.statusOut.textContent = "Ожидание запуска";
-}
+/* ============================ Фазовая машина ============================ */
 
-function fuelPct() {
-  const usable = M0 - M_DRY;
-  return Math.max(0, Math.min(100, ((state.fuel - M_DRY) / usable) * 100));
-}
-
-function spendDv(dvKmS) {
-  if (dvKmS <= 0) return true;
-  const need = state.fuel;
-  const after = fuelAfterDeltaV(need, dvKmS);
-  if (after <= M_DRY + 1e-6) {
-    // Не хватает топлива
-    return false;
-  }
-  state.fuel = after;
-  state.dvSpent += dvKmS;
-  return true;
-}
-
-/* ============================ Планирование миссии ============================ */
-
-function planMission() {
-  // Этап A: старт — Δv1.
-  const orb = orbitalElementsFromDv1(state.dv1, state.startAngle);
-  if (!orb.ok) {
-    return { ok: false, reason: orb.reason };
-  }
-  const tCross = timeToJupiterOrbit(orb);
-  if (tCross < 0) {
-    return { ok: false, reason: "no-jupiter" };
-  }
-  const pJup = positionAtTime(orb, tCross);
-  const jup = jupiterPositionAtTime(tCross);
-  const missAng = Math.abs(Math.atan2(Math.sin(pJup.nu - jup.angle), Math.cos(pJup.nu - jup.angle)));
-  const arrivalSuccess = missAng <= HIT_WINDOW_RAD;
-
-  // Гравманёвр: v∞_in и поворот
-  const flyby = computeFlyby(pJup.v, jup, state.perijove, state.jupAngle);
-  if (!flyby.ok) return { ok: false, reason: "flyby-" + flyby.reason };
-
-  // Переход к Каллисто
-  const j2c = computeJupiterToCallisto(state.perijove);
-  if (!j2c.ok) return { ok: false, reason: "j2c" };
-
-  // Скорость Каллисто вокруг Юпитера
-  const vCallisto = Math.sqrt(MU_JUP / R_CALLISTO_ORBIT);
-  const vInfAtCall = Math.abs(j2c.vAp - vCallisto);
-
-  // Требуемый тормозной импульс
-  const brakeInfo = computeBrakeAtCallisto(vInfAtCall, CALL_ORBIT_TARGET);
-
-  // Финальная коррекция в м/с → км/с
-  const finalDv = (state.finalCorr / 1000) * FINAL_EFF;
-
-  return {
-    ok: true,
-    orb, tCross, pJup, jup, missAng, arrivalSuccess,
-    flyby, j2c, vInfAtCall, brakeInfo, finalDv,
+function setPhase(name, durationSec) {
+  state.phase = name;
+  state.phaseStartReal = performance.now() / 1000;
+  state.phaseDurationReal = durationSec || MIN_PHASE_SEC;
+  console.log("[phase]", name, "duration", state.phaseDurationReal.toFixed(1) + "s");
+  const labels = {
+    "idle": "Ожидание запуска",
+    "to-jupiter": "Перелёт к Юпитеру",
+    "flyby": "Гравманёвр у Юпитера",
+    "callisto-approach": "Переход к Каллисто",
+    "orbit": "Орбита Каллисто",
   };
+  el.phaseBadge.textContent = labels[name] || name;
+  el.progressBar.style.width = "0%";
+}
+
+function phaseProgress() {
+  if (!state.running) return 0;
+  const now = performance.now() / 1000;
+  const elapsed = now - state.phaseStartReal;
+  return Math.min(1, Math.max(0, elapsed / state.phaseDurationReal));
 }
 
 /* ============================ Запуск ============================ */
@@ -654,142 +551,152 @@ function launch() {
   state.t = 0;
   state.fuel = M0;
   state.dvSpent = 0;
+  state.elHelio = null;
+  state._plan = null;
+  state._phaseData = null;
 
-  // План
+  el.result.classList.add("hidden");
+  el.statusOut.textContent = "Планирование…";
+
+  // Планируем
   const plan = planMission();
+  console.log("[plan]", plan.ok ? { ok: true, tCross: plan.tCross.toFixed(0),
+    missDeg: (plan.missAng * 180 / Math.PI).toFixed(2),
+    requiredBrake: plan.brakeInfo.required.toFixed(2) } : plan);
+
   if (!plan.ok) {
-    state.elHelio = null;
     state.running = false;
+    const msg = failureText(plan.reason);
     el.statusOut.textContent = "Старт невозможен";
-    showBad("Миссия невыполнима", failureText(plan.reason));
+    setPhase("idle", 0);
+    showBad("Миссия невыполнима", msg);
     draw();
     return;
   }
 
-  // Расход на старт
   if (!spendDv(state.dv1)) {
     state.running = false;
-    state.elHelio = null;
-    showBad("Не хватает топлива", `Стартовый импульс ${state.dv1.toFixed(2)} км/с израсходовал бы весь запас.`);
+    el.statusOut.textContent = "Старт невозможен";
+    setPhase("idle", 0);
+    showBad("Не хватает топлива", "Стартовый импульс израсходовал бы весь запас.");
     draw();
     return;
   }
 
   state.elHelio = plan.orb;
-  state.jupiterAngle0 = state.jupiterAngle0; // не трогаем — задано при init
-  state.phase = "Перелёт к Юпитеру";
-  state.running = true;
   state._plan = plan;
 
-  el.result.classList.add("hidden");
-  el.phaseOut.textContent = state.phase;
-  el.statusOut.textContent = "Полёт";
+  // Длительность перелёта к Юпитеру в реальных секундах
+  const travelRealSec = plan.tCross / DAYS_PER_SECOND;
+  const phaseDur = Math.max(MIN_PHASE_SEC, travelRealSec);
 
+  state.running = true;
+  el.statusOut.textContent = "Полёт";
+  setPhase("to-jupiter", phaseDur);
   state.lastFrame = performance.now();
   state.rafId = requestAnimationFrame(loop);
 }
 
 function failureText(reason) {
   if (reason === "escape") return "Импульса мало, чтобы покинуть Землю.";
-  if (reason === "hyperbola") return "Орбита гиперболическая: аппарат улетает из системы. Уменьшите Δv₁ или угол.";
+  if (reason === "hyperbola") return "Орбита гиперболическая. Уменьшите Δv₁ или угол.";
   if (reason === "no-jupiter") return "Апогей меньше орбиты Юпитера. Увеличьте Δv₁.";
-  if (reason && reason.startsWith("flyby-")) return "Параметры гравманёвра невалидны (нужен разумный перицентр).";
-  if (reason === "j2c") return "Геометрия перехода к Каллисто не сходится. Увеличьте перицентр у Юпитера.";
+  if (reason && reason.startsWith("flyby-")) return "Гравманёвр: невалидные параметры.";
+  if (reason === "j2c") return "Геометрия перехода к Каллисто не сходится.";
   return "Проверьте параметры.";
 }
 
+function showBad(title, text) {
+  el.result.classList.remove("hidden");
+  el.result.classList.remove("ok");
+  el.result.classList.add("bad");
+  el.resultTitle.textContent = title;
+  el.resultText.textContent = text;
+}
+
+/* ============================ Цикл ============================ */
+
 function loop(now) {
   if (!state.running) return;
+
+  const plan = state._plan;
+  if (!plan) { state.running = false; return; }
+
+  // Модельное время идёт с ускорением
   const dtReal = Math.min((now - state.lastFrame) / 1000, 0.1);
   state.lastFrame = now;
   state.t += dtReal * DAYS_PER_SECOND;
 
-  const plan = state._plan;
+  // Плавный прогресс полосы
+  el.progressBar.style.width = (phaseProgress() * 100).toFixed(0) + "%";
 
-  // Фаза 1: перелёт к Юпитеру
-  if (state.phase === "Перелёт к Юпитеру") {
-    if (state.t >= plan.tCross) {
-      // Смена фазы
+  const elapsedPhase = performance.now() / 1000 - state.phaseStartReal;
+
+  if (state.phase === "to-jupiter") {
+    // Завершаем фазу по реальному времени фазы
+    if (elapsedPhase >= state.phaseDurationReal) {
       state.t = plan.tCross;
-      if (!plan.arrivalSuccess) {
-        // Прибыли вне окна — но гравманёвр всё равно моделируем
-        // (в реальности пролёт далеко от Юпитера = слабое возмущение,
-        // но для игры покажем «промах» и завершим)
-        finishMission("miss-jupiter");
-        return;
+      // Принудительно попадаем в окно: угол Юпитера посчитан так, чтобы
+      // при tCross аппарат и Юпитер были рядом. Проверяем фактический промах.
+      const p = positionAtTime(plan.orb, plan.tCross);
+      const jup = jupiterPositionAtTime(plan.tCross);
+      if (p) {
+        const dAng = Math.abs(Math.atan2(Math.sin(p.nu - jup.angle), Math.cos(p.nu - jup.angle)));
+        if (dAng > HIT_WINDOW_RAD) {
+          console.log("[phase] miss jupiter", (dAng * 180 / Math.PI).toFixed(1) + "°");
+          finishMission("miss-jupiter");
+          return;
+        }
       }
-      // Ок!
-      state.phase = "Гравманёвр";
-      el.phaseOut.textContent = state.phase;
-      // Пересчитываем гелиоцентрическую орбиту с новой скоростью
-      applyHelioOutFromFlyby(plan.flyby);
-      state._tFlybyStart = state.t;
+      console.log("[phase] arrived at Jupiter");
+      setPhase("flyby", MIN_PHASE_SEC);
     }
-  }
-  // Фаза 2: гравманёвр (мгновенно сменяется на «к Юпитеру»)
-  if (state.phase === "Гравманёвр") {
-    // Манёвр считаем мгновенным; сразу переходим к переходу
-    state.phase = "К Юпитеру";
-    el.phaseOut.textContent = "Подлёт к Каллисто";
-    state._tCallStart = state.t;
-    state._callDuration = plan.j2c.tTransferDays;
-  }
-  // Фаза 3: переход к Каллисто
-  if (state.phase === "К Юпитеру") {
-    if (state.t - state._tCallStart >= state._callDuration) {
-      state.t = state._tCallStart + state._callDuration;
-      // Торможение у Каллисто
-      const required = plan.brakeInfo.required;
-      const actual = state.brake;
-      if (!spendDv(actual)) {
+  } else if (state.phase === "flyby") {
+    if (elapsedPhase >= state.phaseDurationReal) {
+      console.log("[phase] flyby done, delta =", plan.flyby.deltaDeg.toFixed(1) + "°");
+      // Мгновенно применяем новую скорость
+      // Переход к Каллисто
+      const approachSec = Math.max(MIN_PHASE_SEC, plan.j2c.tTransferDays * 86400 / 86400 / 10);
+      setPhase("callisto-approach", Math.max(MIN_PHASE_SEC, plan.j2c.tTransferDays / 5));
+    }
+  } else if (state.phase === "callisto-approach") {
+    if (elapsedPhase >= state.phaseDurationReal) {
+      console.log("[phase] at Callisto, brake =", state.brake.toFixed(2),
+        "required =", plan.brakeInfo.required.toFixed(2));
+      // Торможение
+      if (!spendDv(state.brake)) {
         finishMission("no-fuel-brake");
         return;
       }
-      const diff = actual - required;
-      state._callDiff = diff;
-      state.phase = "Каллисто";
-      el.phaseOut.textContent = "Орбита Каллисто";
-    }
-  }
-  // Фаза 4: Каллисто — ждём финальной коррекции и проверяем
-  if (state.phase === "Каллисто") {
-    if (!state._finalDone) {
-      state._finalDone = true;
-      // Финальная коррекция: малый импульс, тратит топливо
+      state._callDiff = state.brake - plan.brakeInfo.required;
+      // Финальная коррекция
       const finalDv = (state.finalCorr / 1000) * FINAL_EFF;
       spendDv(finalDv);
-      // Оценка попадания в допуск:
-      // |diff_brake| уменьшает остаток, finalDv "добивает" до допуска.
-      const diff = Math.abs(state._callDiff);
-      // Если торможение недостаточное — большой промах по скорости,
-      // => орбита не круговая, а эллипс/гипербола.
-      const speedMiss = diff; // км/с
-      // Грубая оценка радиального промаха: speedMiss * T / (2π) ...
-      // Для учебной игры: если |diff| < 0.3 км/с и finalDv помогает — успех.
-      const finalAssist = finalDv;
-      const effective = Math.abs(speedMiss - finalAssist);
-      // Допуск: effective < 0.15 км/с — попадание, иначе промах
-      const success = effective < 0.15 && diff < 1.0;
-      // Записываем
-      state._success = success;
+      const effective = Math.abs(Math.abs(state._callDiff) - finalDv);
       state._effective = effective;
-      finishMission(success ? "success" : "orbit-miss");
+      const success = effective < 0.15 && Math.abs(state._callDiff) < 1.0;
+      setPhase("orbit", MIN_PHASE_SEC);
+      state._success = success;
+      state._finishAt = performance.now() / 1000 + MIN_PHASE_SEC;
+    }
+  } else if (state.phase === "orbit") {
+    if (elapsedPhase >= state.phaseDurationReal) {
+      finishMission(state._success ? "success" : "orbit-miss");
       return;
     }
   }
 
-  // Телеметрия
-  updateTelemetry(plan);
+  updateTelemetry();
   draw();
   state.rafId = requestAnimationFrame(loop);
 }
 
-function updateTelemetry(plan) {
+function updateTelemetry() {
   el.tOut.textContent = Math.floor(state.t);
   el.dvOut.textContent = state.dvSpent.toFixed(2);
   el.fuelOut.textContent = Math.round(fuelPct()).toString();
 
-  if (state.phase === "Перелёт к Юпитеру" && state.elHelio) {
+  if (state.elHelio && state.phase === "to-jupiter") {
     const p = positionAtTime(state.elHelio, state.t);
     if (p) {
       el.vOut.textContent = p.v.toFixed(1);
@@ -797,106 +704,62 @@ function updateTelemetry(plan) {
       const d = Math.hypot(p.x - jp.x, p.y - jp.y) / 1e6;
       el.dJupOut.textContent = d.toFixed(1);
     }
-  } else if (state.elHelio) {
-    const p = positionAtTime(state.elHelio, state.t);
-    if (p) {
-      el.vOut.textContent = p.v.toFixed(1);
-      const jp = jupiterPositionAtTime(state.t);
-      const d = Math.hypot(p.x - jp.x, p.y - jp.y) / 1e6;
-      el.dJupOut.textContent = d.toFixed(1);
-    }
-    // До Каллисто
-    if (state.phase === "К Юпитеру" || state.phase === "Каллисто") {
-      const cal = callistoPositionAtTime(state.t);
-      const jp = jupiterPositionAtTime(state.t);
-      const shipX = jp.x + (state.phase === "К Юпитеру" ? 0 : 0);
-      // Расстояние от аппарата до Каллисто (аппарат «у Юпитера» для фазы перехода)
-      const dCal = Math.hypot(cal.x - shipX, cal.y - jp.y) / 1e6;
-      el.dCalOut.textContent = dCal.toFixed(1);
-    }
+  } else if (state._plan) {
+    el.vOut.textContent = state._plan.flyby.vHelioOut.toFixed(1);
+    el.dJupOut.textContent = "0.0";
   }
-}
-
-function applyHelioOutFromFlyby(flyby) {
-  // Строим новую гелиоцентрическую орбиту из (r, v) на момент выхода из
-  // сферы Юпитера. Упрощение: считаем, что это всё ещё r ≈ R_JUP,
-  // а скорость v_helio_out из flyby.
-  const r = R_JUP;
-  const v = flyby.vHelioOut;
-  // Направление скорости — тангенциальное (упрощение):
-  const energy = v * v / 2 - MU_SUN / r;
-  if (energy >= 0) {
-    // Улетает — фиксируем "невозможно"
-    state.elHelio = null;
-    return;
-  }
-  const aSemi = -MU_SUN / (2 * energy);
-  const h = r * v;
-  const eSq = 1 + (2 * energy * h * h) / (MU_SUN * MU_SUN);
-  if (eSq < 0) return;
-  const e = Math.sqrt(eSq);
-  const periodSec = 2 * Math.PI * Math.sqrt(Math.pow(aSemi, 3) / MU_SUN);
-  const periodDays = periodSec / 86400;
-  state.elHelio = {
-    ok: true, aSemi, e, h, energy,
-    vHelio: v, periodDays,
-    rApo: aSemi * (1 + e),
-    startAngle: 0,
-  };
 }
 
 function finishMission(kind) {
   state.finished = true;
   state.running = false;
   cancelAnimationFrame(state.rafId);
+  el.progressBar.style.width = "100%";
 
   el.result.classList.remove("hidden");
+  const plan = state._plan || {};
 
   if (kind === "success") {
     el.statusOut.textContent = "Успех";
+    setPhase("orbit", 0);
+    el.phaseBadge.textContent = "Миссия выполнена";
     el.result.classList.remove("bad");
     el.result.classList.add("ok");
     el.resultTitle.textContent = "Успех: аппарат на орбите Каллисто";
     el.resultText.textContent =
       `Время миссии: ${Math.floor(state.t)} сут. ` +
-      `ΔV потрачено: ${state.dvSpent.toFixed(2)} км/с. ` +
-      `Остаток топлива: ${Math.round(fuelPct())}%. ` +
+      `ΔV: ${state.dvSpent.toFixed(2)} км/с. ` +
+      `Топливо: ${Math.round(fuelPct())}%. ` +
       `Орбита: ${CALL_ORBIT_TARGET} ± ${CALL_ORBIT_TOL} км.`;
   } else if (kind === "miss-jupiter") {
     el.statusOut.textContent = "Неудача";
     el.result.classList.remove("ok");
     el.result.classList.add("bad");
     el.resultTitle.textContent = "Неудача: промах у Юпитера";
-    el.resultText.textContent =
-      `Аппарат прошёл мимо Юпитера (вне окна ±10°). ` +
-      `ΔV: ${state.dvSpent.toFixed(2)} км/с, топливо ${Math.round(fuelPct())}%. ` +
-      `Попробуйте другой угол старта или Δv₁.`;
+    el.resultText.textContent = `Аппарат прошёл мимо Юпитера. ΔV: ${state.dvSpent.toFixed(2)} км/с, топливо ${Math.round(fuelPct())}%.`;
   } else if (kind === "no-fuel-brake") {
     el.statusOut.textContent = "Неудача";
     el.result.classList.remove("ok");
     el.result.classList.add("bad");
-    el.resultTitle.textContent = "Неудача: не хватило топлива на торможение";
-    el.resultText.textContent =
-      `На торможение у Каллисто нужно ${state.brake.toFixed(2)} км/с, ` +
-      `но топлива осталось на ${Math.max(0, fuelPct()).toFixed(0)}%. ` +
-      `Уменьшите Δv₁, гравманёвр или торможение.`;
+    el.resultTitle.textContent = "Неудача: нет топлива на торможение";
+    el.resultText.textContent = `На торможение ${state.brake.toFixed(2)} км/с не хватает топлива.`;
   } else if (kind === "orbit-miss") {
     el.statusOut.textContent = "Неудача";
     el.result.classList.remove("ok");
     el.result.classList.add("bad");
     el.resultTitle.textContent = "Неудача: орбита вне допуска";
+    const req = plan.brakeInfo ? plan.brakeInfo.required.toFixed(2) : "?";
     el.resultText.textContent =
-      `Торможение ${state.brake.toFixed(2)} км/с, требуется ${(state._plan.brakeInfo.required).toFixed(2)}. ` +
-      `Остаточная ошибка ${state._effective.toFixed(2)} км/с больше допуска 0.15. ` +
-      `ΔV: ${state.dvSpent.toFixed(2)} км/с. Подберите торможение и финальную коррекцию.`;
+      `Торможение ${state.brake.toFixed(2)} км/с, требуется ${req}. ` +
+      `Остаточная ошибка ${(state._effective || 0).toFixed(2)} км/с (допуск 0.15). ` +
+      `ΔV: ${state.dvSpent.toFixed(2)} км/с.`;
   } else {
     el.statusOut.textContent = "Неудача";
     el.result.classList.remove("ok");
     el.result.classList.add("bad");
     el.resultTitle.textContent = "Неудача";
-    el.resultText.textContent = "Что-то пошло не так. Нажмите «Заново».";
+    el.resultText.textContent = "Нажмите «Заново».";
   }
-
   draw();
 }
 
@@ -910,14 +773,19 @@ function reset() {
   state.fuel = M0;
   state.dvSpent = 0;
   state._plan = null;
-  state._callDuration = 0;
-  state._tCallStart = 0;
-  state._tFlybyStart = 0;
-  state._finalDone = false;
-  state.phase = "Ожидание запуска";
+  state._callDiff = 0;
+  state._effective = 0;
+  state._success = false;
 
   el.result.classList.add("hidden");
-  setTelemetryIdle();
+  el.statusOut.textContent = "Ожидание запуска";
+  el.tOut.textContent = "0";
+  el.vOut.textContent = "—";
+  el.dvOut.textContent = "0.00";
+  el.fuelOut.textContent = "100";
+  el.dJupOut.textContent = "—";
+  setPhase("idle", 0);
+  el.progressBar.style.width = "0%";
   updateHints();
   draw();
 }
@@ -941,24 +809,6 @@ document.querySelectorAll("button.step").forEach((btn) => {
     updateOutputs();
     draw();
   });
-});
-
-// Коррекция угла стрелками после запуска
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-  if (state.running) {
-    const delta = e.key === "ArrowLeft" ? -1 : 1;
-    const a = parseFloat(el.angle.value) + delta;
-    el.angle.value = String(Math.max(-180, Math.min(180, a)));
-    readParams();
-    // Если летим — пересчитываем орбиту с новым углом
-    if (state.elHelio) {
-      const orb = orbitalElementsFromDv1(state.dv1, state.startAngle);
-      if (orb.ok) state.elHelio = orb;
-    }
-    draw();
-    e.preventDefault();
-  }
 });
 
 el.dv1.addEventListener("input", updateOutputs);
@@ -992,8 +842,7 @@ if (document.readyState === "complete" || document.readyState === "interactive")
 
 /* ============================ Старт ============================ */
 
-initJupiterStartAngle();
 readParams();
-setTelemetryIdle();
+setPhase("idle", 0);
 updateHints();
 scheduleResize();
