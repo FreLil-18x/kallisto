@@ -4,19 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <meta http-equiv="Pragma" content="no-cache" />
-  <meta http-equiv="Expires" content="0" />
-  <title>Миссия Каллисто — v1.6</title>
-  <link rel="stylesheet" href="style.css?v=6" />
+  <title>Миссия Каллисто — v2.0</title>
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
-      <h1>Миссия Каллисто</h1>
-      <p class="subtitle">
-        Упрощённая модель: импульсные приближения, патчированные коники,
-        плоская задача двух тел. Без наклонений и возмущений.
-        <span class="ver">v1.6</span>
+      <h1>Миссия Каллисто <span class="ver">v2.0</span></h1>
+      <p class="subtitle" id="subtitle">
+        Импульсные приближения, патчированные коники, плоская задача.
+        Все этапы: старт, перелёт, коррекции, гравманёвр, Каллисто.
       </p>
     </header>
 
@@ -25,44 +22,75 @@
         <h2>Параметры</h2>
 
         <div class="field">
-          <label for="dv1">Импульс отлёта Δv₁ (км/с)</label>
+          <label for="dv1">1. Импульс отлёта Δv₁ (км/с)</label>
           <input type="range" id="dv1" min="3.0" max="8.0" step="0.05" value="6.55" />
           <div class="row">
-            <button type="button" class="step" data-target="dv1" data-delta="-0.05" aria-label="Уменьшить импульс">−</button>
+            <button type="button" class="step" data-target="dv1" data-delta="-0.05">−</button>
             <output id="dv1Out">6.55</output>
-            <button type="button" class="step" data-target="dv1" data-delta="0.05" aria-label="Увеличить импульс">+</button>
+            <button type="button" class="step" data-target="dv1" data-delta="0.05">+</button>
           </div>
           <p class="hint-live" id="dv1Hint">—</p>
         </div>
 
         <div class="field">
-          <label for="angle">Угол старта (град)</label>
+          <label for="angle">2. Угол старта (град)</label>
           <input type="range" id="angle" min="-180" max="180" step="1" value="0" />
           <div class="row">
-            <button type="button" class="step" data-target="angle" data-delta="-1" aria-label="Уменьшить угол">−</button>
+            <button type="button" class="step" data-target="angle" data-delta="-1">−</button>
             <output id="angleOut">0</output>
-            <button type="button" class="step" data-target="angle" data-delta="1" aria-label="Увеличить угол">+</button>
+            <button type="button" class="step" data-target="angle" data-delta="1">+</button>
           </div>
           <p class="hint-live" id="angleHint">—</p>
         </div>
 
-        <div class="actions">
-          <button id="launchBtn" class="primary" type="button">Запустить моделирование</button>
-          <button id="hintBtn" class="secondary" type="button">Подсказка: подобрать угол</button>
-          <button id="resetBtn" class="secondary" type="button">Заново</button>
+        <div class="field">
+          <label for="perijove">3. Перицентр гравманёвра у Юпитера (км над облаками)</label>
+          <input type="range" id="perijove" min="5000" max="500000" step="1000" value="50000" />
+          <div class="row">
+            <button type="button" class="step" data-target="perijove" data-delta="-5000">−</button>
+            <output id="perijoveOut">50 000</output>
+            <button type="button" class="step" data-target="perijove" data-delta="5000">+</button>
+          </div>
+          <p class="hint-live" id="perijoveHint">—</p>
         </div>
 
-        <details class="stub">
-          <summary>Следующие этапы (скоро)</summary>
-          <ul>
-            <li>Коррекции на перелёте</li>
-            <li>Прибытие к Юпитеру</li>
-            <li>Гравитационный манёвр у Юпитера</li>
-            <li>Переход к Каллисто</li>
-            <li>Торможение у Каллисто</li>
-            <li>Финальная коррекция</li>
-          </ul>
-        </details>
+        <div class="field">
+          <label for="jupAngle">4. Направление пролёта у Юпитера (град)</label>
+          <input type="range" id="jupAngle" min="-180" max="180" step="1" value="0" />
+          <div class="row">
+            <button type="button" class="step" data-target="jupAngle" data-delta="-1">−</button>
+            <output id="jupAngleOut">0</output>
+            <button type="button" class="step" data-target="jupAngle" data-delta="1">+</button>
+          </div>
+          <p class="hint-live" id="jupAngleHint">—</p>
+        </div>
+
+        <div class="field">
+          <label for="brake">5. Торможение у Каллисто (км/с)</label>
+          <input type="range" id="brake" min="0" max="3" step="0.05" value="1.80" />
+          <div class="row">
+            <button type="button" class="step" data-target="brake" data-delta="-0.05">−</button>
+            <output id="brakeOut">1.80</output>
+            <button type="button" class="step" data-target="brake" data-delta="0.05">+</button>
+          </div>
+          <p class="hint-live" id="brakeHint">—</p>
+        </div>
+
+        <div class="field">
+          <label for="final">6. Финальная коррекция (м/с)</label>
+          <input type="range" id="final" min="0" max="300" step="5" value="80" />
+          <div class="row">
+            <button type="button" class="step" data-target="final" data-delta="-5">−</button>
+            <output id="finalOut">80</output>
+            <button type="button" class="step" data-target="final" data-delta="5">+</button>
+          </div>
+          <p class="hint-live" id="finalHint">—</p>
+        </div>
+
+        <div class="actions">
+          <button id="launchBtn" class="primary" type="button">Запустить моделирование</button>
+          <button id="resetBtn" class="secondary" type="button">Заново</button>
+        </div>
       </section>
 
       <section class="panel view" id="viewPanel" aria-label="Визуализация траектории">
@@ -71,6 +99,7 @@
           <span class="dot sun"></span> Солнце
           <span class="dot earth"></span> Земля
           <span class="dot jupiter"></span> Юпитер
+          <span class="dot callisto"></span> Каллисто
           <span class="dot ship"></span> Аппарат
         </div>
       </section>
@@ -78,11 +107,13 @@
       <section class="panel telemetry" aria-label="Телеметрия">
         <h2>Телеметрия</h2>
         <dl>
+          <dt>Этап</dt><dd id="phaseOut">—</dd>
           <dt>Время</dt><dd><span id="tOut">0</span> сут</dd>
           <dt>Скорость</dt><dd><span id="vOut">—</span> км/с</dd>
-          <dt>ΔV</dt><dd><span id="dvOut">—</span> км/с</dd>
-          <dt>Угол наведения</dt><dd><span id="angOut">0</span>°</dd>
-          <dt>До Юпитера</dt><dd><span id="dOut">—</span> млн км</dd>
+          <dt>ΔV потрачено</dt><dd><span id="dvOut">0.00</span> км/с</dd>
+          <dt>Топливо</dt><dd><span id="fuelOut">—</span> %</dd>
+          <dt>До Юпитера</dt><dd><span id="dJupOut">—</span> млн км</dd>
+          <dt>До Каллисто</dt><dd><span id="dCalOut">—</span> млн км</dd>
           <dt>Статус</dt><dd id="statusOut">Ожидание запуска</dd>
         </dl>
 
@@ -94,14 +125,12 @@
     </main>
 
     <footer class="footnote">
-      Игра учебная. Мы считаем полёт аппарата вокруг Солнца упрощённо:
-      по эллипсу, как в классической небесной механике, без учёта
-      наклонений орбит и возмущений от других планет. Попадание в окно
-      у Юпитера проверяется по углу — насколько аппарат «сбоку» от
-      планеты, когда пересекает её орбиту. Окно попадания ±10°.
+      Учебная игра. Физика упрощена: импульсные приближения, патчированные коники,
+      плоская задача двух тел, без наклонений и возмущений. Гравманёвр —
+      идеальный гиперболический пролёт, топливо — по Циолковскому (Isp ≈ 320 с).
     </footer>
   </div>
 
-  <script src="script.js?v=6"></script>
+  <script src="script.js?v=7"></script>
 </body>
 </html>
