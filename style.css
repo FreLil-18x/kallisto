@@ -54,6 +54,15 @@ html, body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.ver {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #1b2547;
+  color: var(--accent);
+  font-size: 0.7rem;
+}
 
 .layout {
   display: grid;
@@ -156,6 +165,16 @@ input[type="range"]::-moz-range-thumb {
   font-weight: 600;
   font-size: 0.95rem;
 }
+
+/* Живая подсказка под ползунком Δv1: что за апогей получается */
+.hint-live {
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.hint-live.ok { color: var(--ok); }
+.hint-live.bad { color: var(--accent2); }
 
 button {
   font: inherit;
@@ -288,8 +307,6 @@ button.step {
   font-size: 0.72rem;
   line-height: 1.35;
   border-top: 1px solid var(--line);
-  /* Раньше тут был nowrap + ellipsis: длинный текст обрезался.
-     Теперь подпись может занимать две строки и не обрезается. */
   white-space: normal;
   overflow: hidden;
 }
