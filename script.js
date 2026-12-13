@@ -1,22 +1,16 @@
 "use strict";
 
 /* =====================================================================
-   Модель (v1.3): плоская задача двух тел вокруг Солнца.
-
-   Геометрия старта:
-   - r-вектор аппарата направлен от Солнца по +X (перигелий на +X).
-   - Орбитальная скорость Земли направлена тангенциально: +Y.
-   - Вектор скорости после отлёта:
-       vx = v_inf * sin(theta)                (радиальная компонента)
-       vy = V_EARTH + v_inf * cos(theta)      (тангенциальная)
-     При theta=0 vRad=0, vTan = V_EARTH+v_inf → h>0, эллипс.
+   Модель (v1.4). Ключевое изменение против прошлых версий:
+   сообщение об ошибке "Старт невозможен" теперь содержит РЕАЛЬНЫЕ
+   значения dv1, angle, v_inf, e — какие на самом деле пришли в расчёт.
+   Так сразу видно, если ползунок отдаёт не то, что на экране.
 
    orbitalElementsFromDv1 возвращает:
-     { ok: true, ... }  — если орбита валидная (0 <= e < 1)
-     { ok: false, reason: "escape" | "hyperbola" | "degenerate", vInf?, e? }
+     { ok: true, ... }
+     { ok: false, reason, debug: { dv, angle, vInf, vInfSq, energy, e } }
    ===================================================================== */
 
-// --- Константы ---
 const MU_SUN = 1.32712440018e11;
 const AU = 149.6e6;
 const R_EARTH = AU;
@@ -34,7 +28,6 @@ const JUPITER_PERIOD_DAYS = 4332.6;
 
 const DAYS_PER_SECOND = 20;
 
-// --- Состояние ---
 const state = {
   running: false,
   finished: false,
@@ -49,7 +42,6 @@ const state = {
   rafId: 0,
 };
 
-// --- DOM ---
 const el = {
   viewPanel: document.getElementById("viewPanel"),
   canvas: document.getElementById("sky"),
@@ -73,39 +65,51 @@ const el = {
 /* ============================ Физика ============================ */
 
 function orbitalElementsFromDv1(dv1, startAngleDeg) {
-  // Защита от NaN на входе — чтобы не улетать в "гипербола" из-за мусора.
+  const debug = {
+    dv: dv1, angle: startAngleDeg,
+    vOrbPlus: null, vInfSq: null, vInf: null,
+    energy: null, e: null,
+  };
+
   const dv = Number.isFinite(dv1) ? Math.max(dv1, 0) : 0;
+  debug.dv = dv;
 
   const vOrbPlus = V_ORB_EARTH + dv;
+  debug.vOrbPlus = vOrbPlus;
+
   const vInfSq = vOrbPlus * vOrbPlus - V_ESC_EARTH * V_ESC_EARTH;
+  debug.vInfSq = vInfSq;
   if (!(vInfSq > 0)) {
-    return { ok: false, reason: "escape", vInfSq };
+    return { ok: false, reason: "escape", debug };
   }
+
   const vInf = Math.sqrt(vInfSq);
+  debug.vInf = vInf;
 
   const theta = (startAngleDeg * Math.PI) / 180;
   const vRad = vInf * Math.sin(theta);
   const vTan = V_EARTH + vInf * Math.cos(theta);
 
-  // Тангенциальная скорость должна быть направлена по орбите,
-  // иначе h может получиться слишком мал и e → 1.
   const r = R_EARTH;
   const v2 = vRad * vRad + vTan * vTan;
-
   const energy = v2 / 2 - MU_SUN / r;
+  debug.energy = energy;
+
   if (!isFinite(energy) || energy >= 0) {
-    return { ok: false, reason: "hyperbola", vInf, energy };
+    return { ok: false, reason: "hyperbola", debug };
   }
 
   const aSemi = -MU_SUN / (2 * energy);
   const h = r * vTan;
   const eSq = 1 + (2 * energy * h * h) / (MU_SUN * MU_SUN);
   if (!isFinite(eSq) || eSq < 0) {
-    return { ok: false, reason: "degenerate", eSq };
+    debug.e = eSq;
+    return { ok: false, reason: "degenerate", debug };
   }
   const e = Math.sqrt(eSq);
+  debug.e = e;
   if (!(e >= 0 && e < 1)) {
-    return { ok: false, reason: "degenerate", e };
+    return { ok: false, reason: "degenerate", debug };
   }
 
   const periodSec = 2 * Math.PI * Math.sqrt(Math.pow(aSemi, 3) / MU_SUN);
@@ -119,6 +123,7 @@ function orbitalElementsFromDv1(dv1, startAngleDeg) {
     rPeri: aSemi * (1 - e),
     rApo: aSemi * (1 + e),
     startAngle: theta,
+    debug,
   };
 }
 
@@ -202,7 +207,6 @@ function resizeCanvas() {
 
   const availW = Math.max(80, panelRect.width - padX);
   const availH = Math.max(80, panelRect.height - padY - legendH - gap);
-
   const size = Math.floor(Math.min(availW, availH));
   if (size <= 0) return;
 
@@ -334,7 +338,6 @@ function drawTrajectory(orb) {
 
 /* ============================ Логика игры ============================ */
 
-// Читаем параметры строго из ползунков в момент вызова.
 function readParams() {
   const dvRaw = el.dv1 ? parseFloat(el.dv1.value) : NaN;
   const angRaw = el.angle ? parseFloat(el.angle.value) : NaN;
@@ -360,8 +363,44 @@ function showBad(title, text) {
   el.resultText.textContent = text;
 }
 
+// Человеческий текст ошибки с РЕАЛЬНЫМИ числами из расчёта.
+function describeFailure(res) {
+  const d = res.debug || {};
+  const num = (x, p = 2) => (Number.isFinite(x) ? x.toFixed(p) : "—");
+
+  const head =
+    `Расчёт получил: Δv₁ = ${num(d.dv, 1)} км/с, ` +
+    `угол = ${num(d.angle, 0)}°, v∞ = ${num(d.vInf, 2)} км/с, ` +
+    `e = ${num(d.e, 3)}.`;
+
+  if (res.reason === "escape") {
+    return {
+      title: "Старт невозможен: слишком мал импульс",
+      text:
+        `Импульса Δv₁ = ${num(d.dv, 1)} км/с недостаточно, чтобы ` +
+        `покинуть сферу Земли (нужно ≥ ~3.2 км/с). Увеличьте Δv₁. ` +
+        head,
+    };
+  }
+  if (res.reason === "hyperbola") {
+    return {
+      title: "Старт невозможен: орбита гиперболическая",
+      text:
+        `При таких параметрах энергия орбиты вокруг Солнца ≥ 0 — ` +
+        `аппарат улетает прочь, а не движется по эллипсу. ` +
+        `Уменьшите угол (ближе к 0°) или снизьте Δv₁. ` +
+        head,
+    };
+  }
+  return {
+    title: "Старт невозможен: вырожденная орбита",
+    text:
+      `Параметры дают эксцентриситет ≥ 1 — не эллипс. ` +
+      `Поставьте Δv₁ ≈ 8–10 км/с и угол 0°. ` + head,
+  };
+}
+
 function launch() {
-  // Берём параметры заново — прямо из ползунков, свежие.
   readParams();
 
   cancelAnimationFrame(state.rafId);
@@ -373,43 +412,29 @@ function launch() {
 
   const res = orbitalElementsFromDv1(state.dv1, state.startAngle + state.angleAdjust);
 
-  // Разбираем причину отказа и показываем ПРАВИЛЬНЫЙ текст.
+  // Диагностика в консоль — даже если всё ок
+  console.log("[launch] input:", {
+    dv1: state.dv1, angle: state.startAngle, angleAdjust: state.angleAdjust,
+    rawDv1Value: el.dv1 ? el.dv1.value : "(no el)",
+    rawAngleValue: el.angle ? el.angle.value : "(no el)",
+  }, "result:", res.ok ? { ok: true, e: res.e, rApoAU: res.rApo / AU } : res);
+
   if (!res.ok) {
     state.el = null;
     state.running = false;
     el.statusOut.textContent = "Старт невозможен";
-
-    if (res.reason === "escape") {
-      showBad("Старт невозможен",
-        `Импульса Δv₁ = ${state.dv1.toFixed(1)} км/с недостаточно, ` +
-        `чтобы покинуть сферу Земли (нужно ≥ ~3.2 км/с). ` +
-        `Увеличьте Δv₁ и запустите снова.`);
-    } else if (res.reason === "hyperbola") {
-      showBad("Старт невозможен",
-        `При Δv₁ = ${state.dv1.toFixed(1)} км/с и угле ` +
-        `${state.startAngle}° орбита получается гиперболической ` +
-        `(энергия ≥ 0). Уменьшите угол старта (ближе к 0°) ` +
-        `или снизьте Δv₁.`);
-    } else {
-      showBad("Старт невозможен",
-        `При этих параметрах орбита вырождается (эксцентриситет ≥ 1). ` +
-        `Попробуйте Δv₁ ближе к 8–10 км/с и угол 0°.`);
-    }
+    const desc = describeFailure(res);
+    showBad(desc.title, desc.text);
     draw();
     return;
   }
 
-  // Орбита валидная — запускаем.
   state.el = res;
   state.running = true;
   el.result.classList.add("hidden");
   el.statusOut.textContent = "Полёт";
   el.vOut.textContent = res.vHelio.toFixed(1);
   el.dOut.textContent = "—";
-
-  // Для отладки: если что-то не так, в консоли видно реальные значения.
-  console.log("[launch] dv1 =", state.dv1, "angle =", state.startAngle,
-              "e =", res.e.toFixed(3), "rApo/a.e. =", (res.rApo / AU).toFixed(3));
 
   state.lastFrame = performance.now();
   state.rafId = requestAnimationFrame(loop);
