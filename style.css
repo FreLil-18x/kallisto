@@ -22,19 +22,23 @@ html, body {
   color: var(--ink);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-text-size-adjust: 100%;
-  overflow: hidden;          /* без скролла: всё вписано в экран */
+  overflow: hidden;
 }
 
+/* Корневой layout: строго 3 строки на весь экран */
 .app {
+  height: 100vh;
   height: 100dvh;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   min-height: 0;
+  width: 100%;
 }
 
 .topbar {
   padding: 8px clamp(10px, 2.4vw, 20px);
   border-bottom: 1px solid var(--line);
+  min-height: 0;
 }
 .topbar h1 {
   margin: 0 0 2px;
@@ -52,12 +56,13 @@ html, body {
   text-overflow: ellipsis;
 }
 
-/* Сетка: на телефоне — колонка, на ПК — три колонки */
+/* На телефоне — колонка; на ПК — три колонки */
 .layout {
   display: grid;
   gap: var(--gap);
   padding: var(--gap);
   min-height: 0;
+  min-width: 0;
   grid-template-columns: 1fr;
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
@@ -83,14 +88,8 @@ html, body {
   min-height: 0;
   min-width: 0;
   overflow: auto;
-}
-
-/* На телефоне телефония и параметры — компактные */
-@media (max-width: 899px) {
-  .panel { padding: 8px 10px; }
-  .controls { order: 0; }
-  .view { order: 1; }
-  .telemetry { order: 2; }
+  display: flex;
+  flex-direction: column;
 }
 
 .controls h2, .telemetry h2 {
@@ -174,7 +173,6 @@ button {
 button:hover { border-color: var(--accent); }
 button:active { transform: translateY(1px); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
 button.step {
   width: 44px;
   padding: 0;
@@ -215,27 +213,28 @@ button.step {
   line-height: 1.5;
 }
 
-/* Канвас: вписан в ячейку, квадрат по меньшей стороне */
+/* Вью: канвас занимает всю доступную высоту, но квадратный */
 .view {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-}
-.canvas-wrap {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  overflow: hidden;
+  position: relative;
+  align-items: stretch;
+  justify-content: flex-start;
 }
 .view canvas {
   display: block;
   background: #070b16;
   border-radius: 10px;
   touch-action: none;
-  max-width: 100%;
-  max-height: 100%;
+  /* Размер (px) проставит JS по факту измерений */
+  width: 100px;
+  height: 100px;
+}
+.view .legend {
+  flex: 0 0 auto;
 }
 
 .legend {
@@ -299,7 +298,12 @@ button.step {
   text-overflow: ellipsis;
 }
 
-/* Очень узкие экраны: ещё компактнее */
+@media (max-width: 899px) {
+  .controls { order: 0; }
+  .view { order: 1; }
+  .telemetry { order: 2; }
+}
+
 @media (max-width: 480px) {
   .layout { gap: 6px; padding: 6px; }
   .panel { padding: 6px 8px; }
@@ -307,4 +311,5 @@ button.step {
   .field { margin-bottom: 6px; }
   button { min-height: 40px; padding: 8px 10px; }
   button.step { width: 40px; }
+  .telemetry dl { font-size: 0.8rem; }
 }
