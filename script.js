@@ -1,18 +1,19 @@
+
 "use strict";
 
 /* =====================================================================
-   Миссия Каллисто — v3.3.
+   Миссия Каллисто — v3.4.
 
-   Изменения против v3.2:
-   1. Звёзды рисуются и в сцене 1 (drawStars вызывается в обеих сценах).
-   2. Пятый параметр (финальная коррекция) убран из интерфейса.
-      Автодоводка выполняется автоматически: после торможения
-      «тратится» 0.04 км/с (эквивалент 80 м/с × 0.5) на компенсацию
-      остаточной ошибки. Успех, если |brake − required| < 0.19,
-      иначе — неудача.
-   3. Модальное окно с правилами при загрузке. Кнопка «?» в шапке
-      открывает его повторно. Закрывается по кнопке, фону или Escape.
-      Флаг в localStorage — не показывать повторно в этой сессии.
+   Исправление против v3.3: окно правил не закрывалось.
+   Причина: в style.css .modal-overlay имел display: flex, и оно
+   перебивало .hidden { display: none } из-за порядка правил
+   (при равной специфичности побеждает более позднее).
+   Теперь:
+     - .hidden { display: none !important; }
+     - .modal-overlay:not(.hidden) { display: flex; }
+     - .modal-overlay.hidden { display: none !important; }
+     - В closeRules() дополнительно ставим style.display = 'none'
+       как страховку; в openRules() снимаем.
    ===================================================================== */
 
 const MU_SUN = 1.32712440018e11;
@@ -39,7 +40,6 @@ const HIT_WINDOW_RAD = 10 * Math.PI / 180;
 const CALL_ORBIT_TARGET = 3000;
 const CALL_ORBIT_TOL = 1500;
 const FINAL_EFF = 0.5;
-// Автодоводка — фиксированная доля, эквивалент 80 м/с × 0.5 = 0.04 км/с
 const AUTO_FINAL_DV = 0.04;
 
 const M0 = 6000;
@@ -137,7 +137,7 @@ const el = {
     if (el[k] == null) missing.push(k);
   }
   if (missing.length) console.warn("[init] отсутствуют в DOM:", missing);
-  else console.log("[init] все DOM-элементы на месте, версия v3.3");
+  else console.log("[init] все DOM-элементы на месте, версия v3.4");
 })();
 
 /* ============================ Звук ============================ */
@@ -571,7 +571,6 @@ function draw() {
 
 function drawInterplanetaryScene(ctx) {
   const { w } = view;
-  // Звёзды на фоне
   drawStars(ctx);
 
   drawCircleOrbit(R_EARTH, "rgba(90,209,255,0.35)");
@@ -926,31 +925,39 @@ function updateBudgetDisplay() {
 function openRules() {
   if (!el.rulesModal) return;
   el.rulesModal.classList.remove("hidden");
-  // Фокус на кнопку закрытия — доступность
+  // Страховка: снимаем инлайн-стиль, если был
+  el.rulesModal.style.display = "";
   if (el.rulesClose) el.rulesClose.focus();
 }
 
 function closeRules() {
   if (!el.rulesModal) return;
   el.rulesModal.classList.add("hidden");
+  // Страховка от порядка правил в CSS — жёстко скрываем инлайном
+  el.rulesModal.style.display = "none";
   try { localStorage.setItem("callisto_rules_seen", "1"); } catch (e) {}
+  console.log("[rules] closed");
 }
 
 function initRules() {
   let seen = false;
   try { seen = localStorage.getItem("callisto_rules_seen") === "1"; } catch (e) {}
-  if (!seen) openRules();
+  if (!seen) openRules(); else {
+    // Если не показываем — сразу гарантированно скрываем
+    if (el.rulesModal) {
+      el.rulesModal.classList.add("hidden");
+      el.rulesModal.style.display = "none";
+    }
+  }
 
   if (el.rulesBtn) el.rulesBtn.addEventListener("click", openRules);
   if (el.rulesClose) el.rulesClose.addEventListener("click", closeRules);
   if (el.rulesCloseX) el.rulesCloseX.addEventListener("click", closeRules);
   if (el.rulesModal) {
-    // Клик по фону — закрыть
     el.rulesModal.addEventListener("click", (e) => {
       if (e.target === el.rulesModal) closeRules();
     });
   }
-  // Escape — закрыть
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && el.rulesModal && !el.rulesModal.classList.contains("hidden")) {
       closeRules();
@@ -1099,7 +1106,6 @@ function loop(now) {
         finishMission("no-fuel-brake");
         return;
       }
-      // Автодоводка (всегда тратится, если топливо есть)
       spendDv(AUTO_FINAL_DV);
       state._callDiff = diff;
       const effective = Math.abs(Math.abs(diff) - AUTO_FINAL_DV);
@@ -1117,7 +1123,6 @@ function loop(now) {
         addBanner("Торможение мимо", "без очков", "#ff6b6b", 2.2);
       }
 
-      // Успех: после автодоводки остаток в пределах 0.15
       state._success = effective < 0.15 && Math.abs(diff) < 1.0;
       setPhase("orbit", MIN_PHASE_2_ORBIT);
     }
