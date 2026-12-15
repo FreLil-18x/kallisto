@@ -154,6 +154,19 @@ input[type="range"]::-moz-range-thumb {
 .hint-live.ok { color: var(--ok); }
 .hint-live.bad { color: var(--accent2); }
 
+.mini-btn {
+  margin-top: 4px;
+  padding: 4px 8px;
+  min-height: 28px;
+  font-size: 0.72rem;
+  background: #1b2547;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.mini-btn:hover { border-color: var(--accent); }
+
 button {
   font: inherit; border-radius: 10px;
   border: 1px solid var(--line); background: #1b2547;
@@ -295,4 +308,5 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   .footnote { font-size: 0.64rem; }
   .timeline { font-size: 0.55rem; }
   .tl-seg { padding: 3px 1px; }
+  .mini-btn { font-size: 0.68rem; padding: 3px 6px; }
 }
