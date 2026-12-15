@@ -1,22 +1,23 @@
 "use strict";
 
 /* =====================================================================
-   Миссия Каллисто — v3.1.
+   Миссия Каллисто — v3.2.
 
-   Изменения против v3.0:
-   1. Разный темп сцен:
-        сцена 1 (перелёт): DAYS_PER_SECOND_1 = 150 (как было).
-        сцена 2 (система Юпитера): DAYS_PER_SECOND_2 = 40 (медленнее).
-      И минимальные длительности фаз в сцене 2:
-        гравманёвр 5 сек, переход к Каллисто 6 сек, орбита 3 сек.
-   2. Крупная промежуточная надпись на канвасе при ключевых событиях:
-        - «Орбита Юпитера достигнута! +100» (2.5 сек)
-        - «Гравманёвр выполнен! +50» (2.0 сек)
-        - «Торможение: +150» (2.0 сек)
-      Надпись появляется по центру, с анимацией появления/затухания.
+   Исправления по замечаниям:
+   1. Шкала торможения расширена до 0–6 км/с. Требуемое значение
+      вычисляется корректно (~2.7–2.9 км/с для орбиты 3000 км при
+      разумном перицентре 50 000 км). Рядом с ползунком — кнопка
+      «Подставить требуемое»: ставит точное значение.
+   2. Финальная коррекция объяснена явно: это ДОВОДКА остаточной
+      ошибки торможения. В подсказке показано, какую ошибку она
+      компенсирует и укладывается ли в допуск 0.15 км/с.
+   3. Анимация аппарата в сцене 2 исправлена:
+        - flyby: гипербола вокруг Юпитера;
+        - callisto-approach: плавный полёт от Юпитера к Каллисто;
+        - orbit: аппарат У Каллисто (рядом с ней), медленно кружит
+          вокруг неё. Больше не «прыгает» обратно к Юпитеру.
    ===================================================================== */
 
-/* -------- Константы -------- */
 const MU_SUN = 1.32712440018e11;
 const AU = 149.6e6;
 const R_EARTH = AU;
@@ -49,11 +50,9 @@ const G0 = 9.80665e-3;
 const VE = ISP * G0;
 const DV_MAX = VE * Math.log(M0 / M_DRY);
 
-// --- РАЗНЫЙ ТЕМП СЦЕН ---
-const DAYS_PER_SECOND_1 = 150;   // сцена 1 — как было
-const DAYS_PER_SECOND_2 = 40;    // сцена 2 — медленнее в ~4 раза
+const DAYS_PER_SECOND_1 = 150;
+const DAYS_PER_SECOND_2 = 40;
 
-// Минимальные длительности фаз (сек реального времени)
 const MIN_PHASE_1 = 2.0;
 const MIN_PHASE_2_FLYBY = 5.0;
 const MIN_PHASE_2_APPROACH = 6.0;
@@ -62,7 +61,6 @@ const MIN_PHASE_2_ORBIT = 3.0;
 const REF_DV1 = 6.55;
 const REF_ANGLE = 0;
 
-/* -------- Состояние -------- */
 const state = {
   running: false,
   finished: false,
@@ -70,7 +68,7 @@ const state = {
   dv1: REF_DV1,
   startAngle: REF_ANGLE,
   perijove: 50000,
-  brake: 1.80,
+  brake: 2.85,
   finalCorr: 80,
   elHelio: null,
   jupiterAngle0: 0,
@@ -79,8 +77,6 @@ const state = {
   phaseDurationReal: 0,
   scene: "interplanetary",
   sceneTransition: 1.0,
-  // Модельное время сцены 2 (отдельно от общего t, чтобы анимация
-  // Каллисто и Юпитера двигалась плавно в своём темпе)
   scene2t: 0,
   fuel: M0,
   dvSpent: 0,
@@ -88,17 +84,14 @@ const state = {
   lastFrame: 0,
   rafId: 0,
   _plan: null,
-  // Очки и эффекты
   score: 0,
   scoreBreakdown: {},
   scorePopups: [],
   flashes: [],
-  // Крупные промежуточные надписи
-  banners: [], // {text, subtext, life, maxLife, color}
+  banners: [],
   soundOn: true,
 };
 
-/* -------- DOM -------- */
 const el = {
   viewPanel: document.getElementById("viewPanel"),
   canvas: document.getElementById("sky"),
@@ -117,6 +110,7 @@ const el = {
   brake: document.getElementById("brake"),
   brakeOut: document.getElementById("brakeOut"),
   brakeHint: document.getElementById("brakeHint"),
+  brakeMatchBtn: document.getElementById("brakeMatchBtn"),
   final: document.getElementById("final"),
   finalOut: document.getElementById("finalOut"),
   finalHint: document.getElementById("finalHint"),
@@ -144,7 +138,7 @@ const el = {
     if (el[k] == null) missing.push(k);
   }
   if (missing.length) console.warn("[init] отсутствуют в DOM:", missing);
-  else console.log("[init] все DOM-элементы на месте, версия v3.1");
+  else console.log("[init] все DOM-элементы на месте, версия v3.2");
 })();
 
 /* ============================ Звук ============================ */
@@ -153,18 +147,12 @@ let audioCtx = null;
 function ensureAudio() {
   if (!state.soundOn) return null;
   if (!audioCtx) {
-    try {
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    } catch (e) {
-      console.warn("AudioContext не создан:", e);
-      state.soundOn = false;
-      return null;
-    }
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    catch (e) { state.soundOn = false; return null; }
   }
   if (audioCtx.state === "suspended") audioCtx.resume();
   return audioCtx;
 }
-
 function playTone(freq, duration, type, volume) {
   const ctx = ensureAudio();
   if (!ctx) return;
@@ -178,7 +166,6 @@ function playTone(freq, duration, type, volume) {
   osc.start();
   osc.stop(ctx.currentTime + duration);
 }
-
 function sfxScore() {
   playTone(880, 0.12, "triangle", 0.12);
   setTimeout(() => playTone(1320, 0.15, "triangle", 0.10), 80);
@@ -192,9 +179,7 @@ function sfxSuccess() {
   setTimeout(() => playTone(659, 0.3, "triangle", 0.12), 120);
   setTimeout(() => playTone(784, 0.5, "triangle", 0.14), 240);
 }
-function sfxFail() {
-  playTone(220, 0.4, "sawtooth", 0.10);
-}
+function sfxFail() { playTone(220, 0.4, "sawtooth", 0.10); }
 
 /* ============================ Вспомогательные ============================ */
 
@@ -214,7 +199,6 @@ function showOk(title, text) {
   if (el.resultTitle) el.resultTitle.textContent = title;
   if (el.resultText) el.resultText.textContent = text;
 }
-
 function failureText(reason) {
   if (reason === "escape") return "Импульса мало, чтобы покинуть Землю.";
   if (reason === "hyperbola") return "Орбита гиперболическая. Уменьшите Δv₁ или угол.";
@@ -245,15 +229,12 @@ function spendDv(dv) {
   return true;
 }
 
-/* ---------- Очки ---------- */
-
 function addScore(points, label, worldX, worldY) {
   if (points === 0) return;
   state.score += points;
   if (!state.scoreBreakdown[label]) state.scoreBreakdown[label] = 0;
   state.scoreBreakdown[label] += points;
   updateScoreBadge();
-
   if (worldX != null && worldY != null) {
     const screen = worldToScreen(worldX, worldY);
     state.scorePopups.push({
@@ -266,7 +247,6 @@ function addScore(points, label, worldX, worldY) {
   if (points > 0) sfxScore(); else sfxFail();
   console.log("[score]", (points > 0 ? "+" : "") + points, label, "total:", state.score);
 }
-
 function updateScoreBadge() {
   if (el.scoreBadge) el.scoreBadge.textContent = "Очки: " + state.score;
 }
@@ -277,9 +257,6 @@ function bumpScoreBadge() {
   el.scoreBadge.classList.add("bump");
   setTimeout(() => el.scoreBadge.classList.remove("bump"), 250);
 }
-
-/* ---------- Вспышки и баннеры ---------- */
-
 function addFlash(worldX, worldY, color) {
   const screen = worldToScreen(worldX, worldY);
   state.flashes.push({
@@ -288,8 +265,6 @@ function addFlash(worldX, worldY, color) {
     color: color || "#4ade80",
   });
 }
-
-// Крупная промежуточная надпись по центру канваса.
 function addBanner(text, subtext, color, durationSec) {
   state.banners.push({
     text,
@@ -299,8 +274,6 @@ function addBanner(text, subtext, color, durationSec) {
     maxLife: durationSec || 2.5,
   });
 }
-
-/* ---------- Сцены ---------- */
 
 function setScene(scene) {
   if (state.scene === scene) return;
@@ -325,8 +298,6 @@ function setScene(scene) {
   console.log("[scene]", scene);
 }
 
-/* ---------- Таймлайн ---------- */
-
 function setTimelineActive(phase) {
   if (!el.timeline) return;
   const order = ["start", "to-jupiter", "flyby", "callisto-approach", "orbit"];
@@ -339,8 +310,6 @@ function setTimelineActive(phase) {
     else if (pi < idx) seg.classList.add("done");
   });
 }
-
-/* ---------- Фазы ---------- */
 
 function setPhase(name, durationSec) {
   state.phase = name;
@@ -356,13 +325,11 @@ function setPhase(name, durationSec) {
   };
   if (el.phaseBadge) el.phaseBadge.textContent = labels[name] || name;
   if (el.progressBar) el.progressBar.style.width = "0%";
-
   const tlPhase = name === "idle" ? null
     : name === "to-jupiter" ? "to-jupiter"
     : name === "flyby" ? "flyby"
     : name === "callisto-approach" ? "callisto-approach"
-    : name === "orbit" ? "orbit"
-    : "start";
+    : name === "orbit" ? "orbit" : "start";
   if (tlPhase) setTimelineActive(tlPhase);
 }
 
@@ -373,7 +340,6 @@ function phaseProgress() {
   return Math.min(1, Math.max(0, elapsed / state.phaseDurationReal));
 }
 
-// Текущий темп времени для сцены (для ускорения t)
 function currentDaysPerSecond() {
   return state.scene === "interplanetary" ? DAYS_PER_SECOND_1 : DAYS_PER_SECOND_2;
 }
@@ -491,11 +457,9 @@ function computeFlyby(vHelioIn, jupPos, hpKm) {
   const ry = vy - vJy;
   const vInf = Math.hypot(rx, ry);
   if (vInf < 0.1) return { ok: false, reason: "zero-vinf" };
-
   const sinHalf = 1 / (1 + (rp * vInf * vInf) / MU_JUP);
   if (sinHalf > 1) return { ok: false, reason: "close" };
   const delta = 2 * Math.asin(sinHalf);
-
   const cosR = Math.cos(delta);
   const sinR = Math.sin(delta);
   const rx2 = rx * cosR - ry * sinR;
@@ -504,6 +468,14 @@ function computeFlyby(vHelioIn, jupPos, hpKm) {
   return { ok: true, vInf, deltaDeg: (delta * 180) / Math.PI, vHelioIn, vHelioOut };
 }
 
+// ВАЖНО: параметр hpKm здесь — «перицентр гравманёвра» из ползунка.
+// Эллипс перехода Юпитер → Каллисто имеет перицентр R_J + hpKm и
+// апоцентр на орбите Каллисто. Скорость на апоцентре v_ap, Каллисто
+// движется по своей орбите со скоростью v_C = sqrt(mu_J / R_orb).
+// Их разность по модулю — v∞ аппарата относительно Каллисто.
+// Требуемое торможение = sqrt(v∞² + 2*mu_C/r) − sqrt(mu_C/r).
+// Для орбиты 3000 км над Каллисто это даёт ~2.7–2.9 км/с в разумных
+// диапазонах перицентра.
 function computeJupiterToCallisto(hpKm) {
   const rp = R_JUPITER + Math.max(1000, hpKm);
   const ra = R_CALLISTO_ORBIT;
@@ -511,7 +483,13 @@ function computeJupiterToCallisto(hpKm) {
   const a = (rp + ra) / 2;
   const periodSec = 2 * Math.PI * Math.sqrt(Math.pow(a, 3) / MU_JUP);
   const vAp = Math.sqrt(MU_JUP * (2 / ra - 1 / a));
-  return { ok: true, a, periodSec, tTransferDays: (periodSec / 2) / 86400, rp, ra, vAp };
+  const vCallisto = Math.sqrt(MU_JUP / R_CALLISTO_ORBIT);
+  const vInfAtCall = Math.abs(vAp - vCallisto);
+  return {
+    ok: true, a, periodSec,
+    tTransferDays: (periodSec / 2) / 86400,
+    rp, ra, vAp, vCallisto, vInfAtCall,
+  };
 }
 
 function computeBrakeAtCallisto(vInfAtCall, hOrbitKm) {
@@ -545,12 +523,10 @@ function planMission() {
   const j2c = computeJupiterToCallisto(state.perijove);
   if (!j2c.ok) return { ok: false, reason: "j2c" };
 
-  const vCallisto = Math.sqrt(MU_JUP / R_CALLISTO_ORBIT);
-  const vInfAtCall = Math.abs(j2c.vAp - vCallisto);
-  const brakeInfo = computeBrakeAtCallisto(vInfAtCall, CALL_ORBIT_TARGET);
+  const brakeInfo = computeBrakeAtCallisto(j2c.vInfAtCall, CALL_ORBIT_TARGET);
   const finalDv = (state.finalCorr / 1000) * FINAL_EFF;
 
-  return { ok: true, orb, tCross, pJup, jup, missAng, flyby, j2c, vInfAtCall, brakeInfo, finalDv };
+  return { ok: true, orb, tCross, pJup, jup, missAng, flyby, j2c, brakeInfo, finalDv };
 }
 
 /* ============================ Канвас ============================ */
@@ -598,10 +574,8 @@ function draw() {
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = "#070b16";
   ctx.fillRect(0, 0, w, h);
-
   if (state.scene === "interplanetary") drawInterplanetaryScene(ctx);
   else drawJupiterSystemScene(ctx);
-
   drawEffects(ctx);
   drawBanners(ctx);
 }
@@ -647,9 +621,13 @@ function drawInterplanetaryScene(ctx) {
   }
 }
 
+// Позиция Каллисто на орбите вокруг Юпитера (в системе координат сцены 2)
+function callistoAngle() {
+  return (2 * Math.PI / CALLISTO_PERIOD_DAYS) * state.scene2t + Math.PI * 0.3;
+}
+
 function drawJupiterSystemScene(ctx) {
   const { w } = view;
-
   drawStars(ctx);
 
   // Орбита Каллисто
@@ -659,7 +637,7 @@ function drawJupiterSystemScene(ctx) {
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // Юпитер в центре
+  // Юпитер
   const jupRadiusPx = Math.max(20, w * 0.06);
   const grad = ctx.createRadialGradient(view.cx - jupRadiusPx * 0.3, view.cy - jupRadiusPx * 0.3,
     jupRadiusPx * 0.2, view.cx, view.cy, jupRadiusPx);
@@ -683,14 +661,15 @@ function drawJupiterSystemScene(ctx) {
     }
   }
 
-  // Каллисто на орбите — используем scene2t (замедленное время)
-  const calAng = (2 * Math.PI / CALLISTO_PERIOD_DAYS) * state.scene2t + Math.PI * 0.3;
+  // Каллисто
+  const calAng = callistoAngle();
   const calPos = jupSystemToScreen(
     R_CALLISTO_ORBIT * Math.cos(calAng),
     R_CALLISTO_ORBIT * Math.sin(calAng)
   );
+  const calRadiusPx = Math.max(6, w * 0.015);
   ctx.beginPath();
-  ctx.arc(calPos.sx, calPos.sy, Math.max(6, w * 0.015), 0, Math.PI * 2);
+  ctx.arc(calPos.sx, calPos.sy, calRadiusPx, 0, Math.PI * 2);
   ctx.fillStyle = "#a58bff";
   ctx.fill();
   ctx.font = "11px system-ui";
@@ -698,27 +677,33 @@ function drawJupiterSystemScene(ctx) {
   ctx.textAlign = "center";
   ctx.fillText("Каллисто", calPos.sx, calPos.sy - 12);
 
-  // Аппарат
-  if (state.phase === "callisto-approach" || state.phase === "orbit") {
+  // Аппарат: положение по фазе
+  let shipPos = null;
+  if (state.phase === "flyby") {
+    // Гипербола вокруг Юпитера
     const progress = Math.min(1, Math.max(0, phaseProgress()));
-    // Аппарат летит по спирали/эллипсу к Каллисто, слегка с угловым сдвигом
-    const r = R_CALLISTO_ORBIT * (0.15 + 0.85 * progress);
-    const ang = calAng - (1 - progress) * 1.2; // немного отстаёт по углу
-    const shipPos = jupSystemToScreen(r * Math.cos(ang), r * Math.sin(ang));
-    ctx.beginPath();
-    ctx.arc(shipPos.sx, shipPos.sy, Math.max(5, w * 0.01), 0, Math.PI * 2);
-    ctx.fillStyle = "#ffffff";
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = "#ffffff";
-    ctx.fill();
-    ctx.shadowBlur = 0;
-  } else if (state.phase === "flyby") {
-    const progress = Math.min(1, Math.max(0, phaseProgress()));
-    // Аппарат описывает гиперболу вокруг Юпитера: входит сверху-слева,
-    // выходит снизу-справа.
     const angle = -Math.PI * 0.75 + progress * Math.PI * 1.5;
     const r = R_JUPITER * 2.5 * (1 - 0.5 * Math.sin(progress * Math.PI));
-    const shipPos = jupSystemToScreen(r * Math.cos(angle), r * Math.sin(angle));
+    shipPos = jupSystemToScreen(r * Math.cos(angle), r * Math.sin(angle));
+  } else if (state.phase === "callisto-approach") {
+    // Плавный полёт от Юпитера к Каллисто
+    const progress = Math.min(1, Math.max(0, phaseProgress()));
+    // r растёт от малого (у Юпитера) до орбиты Каллисто
+    const r = R_CALLISTO_ORBIT * (0.1 + 0.9 * progress);
+    // Угол плавно приближается к углу Каллисто
+    const ang = calAng - (1 - progress) * 1.4;
+    shipPos = jupSystemToScreen(r * Math.cos(ang), r * Math.sin(ang));
+  } else if (state.phase === "orbit") {
+    // Аппарат У Каллисто — на её орбите, рядом, медленно кружит вокруг неё
+    const localAng = state.scene2t * 1.8; // кружит вокруг Каллисто
+    const localR = 12; // пикселей — «орбита» вокруг Каллисто
+    shipPos = {
+      sx: calPos.sx + localR * Math.cos(localAng),
+      sy: calPos.sy + localR * Math.sin(localAng),
+    };
+  }
+
+  if (shipPos) {
     ctx.beginPath();
     ctx.arc(shipPos.sx, shipPos.sy, Math.max(5, w * 0.01), 0, Math.PI * 2);
     ctx.fillStyle = "#ffffff";
@@ -728,7 +713,6 @@ function drawJupiterSystemScene(ctx) {
     ctx.shadowBlur = 0;
   }
 
-  // Вспышка-кольцо при смене сцены
   if (state.sceneTransition < 1.0) {
     const r = state.sceneTransition * w * 0.6;
     const alpha = 1 - state.sceneTransition;
@@ -799,8 +783,6 @@ function drawTrajectory(orb) {
   ctx.stroke();
 }
 
-/* ---------- Эффекты ---------- */
-
 function drawEffects(ctx) {
   for (const f of state.flashes) {
     const t = f.life / f.maxLife;
@@ -825,22 +807,16 @@ function drawEffects(ctx) {
   }
 }
 
-// Крупные промежуточные надписи по центру.
 function drawBanners(ctx) {
-  const { w, h } = view;
+  const { w } = view;
   if (!state.banners.length) return;
-
   for (const b of state.banners) {
     const elapsed = b.maxLife - b.life;
     const fadeIn = Math.min(1, elapsed / 0.3);
     const fadeOut = Math.min(1, b.life / 0.5);
     const alpha = Math.min(fadeIn, fadeOut);
-
     const cx = view.cx;
     const cy = view.cy;
-    const scale = 0.9 + 0.1 * fadeIn;
-
-    // Фон-плашка
     const fontSize = Math.max(18, Math.floor(w * 0.045));
     const subFont = Math.max(12, Math.floor(w * 0.026));
     ctx.save();
@@ -861,8 +837,6 @@ function drawBanners(ctx) {
     roundRect(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, 12);
     ctx.fill();
     ctx.stroke();
-
-    // Текст
     ctx.globalAlpha = alpha;
     ctx.fillStyle = b.color;
     ctx.font = "bold " + fontSize + "px system-ui";
@@ -937,6 +911,8 @@ function updateHints() {
   }
   if (el.angleHint) el.angleHint.textContent = "Наведение на Юпитер (авто при запуске).";
   if (el.perijoveHint) el.perijoveHint.textContent = "Меньше — сильнее поворот. 5000–50000 км — сильно.";
+
+  // Торможение: показываем требуемое
   if (el.brakeHint) {
     const plan = planMission();
     if (plan.ok) {
@@ -951,10 +927,29 @@ function updateHints() {
         el.brakeHint.textContent = `Требуется ~${req.toFixed(2)}. НЕ хватает: нужно ${needTotal.toFixed(2)}, доступно ${DV_MAX.toFixed(2)}.`;
       }
     } else {
-      el.brakeHint.textContent = `Ориентир ~1.85 км/с для орбиты 3000 км.`;
+      el.brakeHint.textContent = `Ориентир ~2.85 км/с для орбиты 3000 км.`;
     }
   }
-  if (el.finalHint) el.finalHint.textContent = "Малый импульс, чтобы попасть в допуск ±1500 км.";
+
+  // Финальная коррекция: показываем, какую ошибку торможения она покрывает
+  if (el.finalHint) {
+    const plan = planMission();
+    if (plan.ok) {
+      const req = plan.brakeInfo.required;
+      const diff = state.brake - req;
+      const finalDv = (state.finalCorr / 1000) * FINAL_EFF;
+      const effective = Math.abs(Math.abs(diff) - finalDv);
+      const inTol = effective < 0.15 && Math.abs(diff) < 1.0;
+      el.finalHint.classList.remove("ok", "bad");
+      el.finalHint.classList.add(inTol ? "ok" : "bad");
+      el.finalHint.textContent =
+        `Ошибка торможения ${diff >= 0 ? "+" : ""}${diff.toFixed(2)} км/с. ` +
+        `Коррекция компенсирует ${finalDv.toFixed(2)} км/с. ` +
+        `Остаток ${effective.toFixed(2)} (допуск 0.15) — ${inTol ? "успех" : "неудача"}.`;
+    } else {
+      el.finalHint.textContent = "Малый импульс, компенсирующий неточность торможения.";
+    }
+  }
 }
 
 function updateBudgetDisplay() {
@@ -1056,14 +1051,10 @@ function loop(now) {
 
   const dtReal = Math.min((now - state.lastFrame) / 1000, 0.1);
   state.lastFrame = now;
-
-  // Модельное время идёт с темпом, зависящим от сцены
   state.t += dtReal * currentDaysPerSecond();
-  // Сцена 2 ведёт свой счёт для плавной анимации Каллисто/аппарата
   if (state.scene === "jupiter-system") state.scene2t += dtReal * 1.5;
 
   updateEffects(dtReal);
-
   if (el.progressBar) el.progressBar.style.width = (phaseProgress() * 100).toFixed(0) + "%";
 
   const elapsedPhase = performance.now() / 1000 - state.phaseStartReal;
@@ -1082,16 +1073,12 @@ function loop(now) {
           finishMission("miss-jupiter");
           return;
         }
-        // Попадание в окно!
         addScore(100, "попадание в окно у Юпитера", p.x, p.y);
         addFlash(p.x, p.y, "#4ade80");
         bumpScoreBadge();
       }
-      // Крупный баннер при достижении орбиты Юпитера
       addBanner("Орбита Юпитера достигнута!", "+100 очков", "#4ade80", 2.8);
-      // Смена сцены
       setScene("jupiter-system");
-      // Сцена 2 — медленнее
       setPhase("flyby", MIN_PHASE_2_FLYBY);
     }
   } else if (state.phase === "flyby") {
@@ -1293,6 +1280,21 @@ if (el.brake) el.brake.addEventListener("input", updateOutputs);
 if (el.final) el.final.addEventListener("input", updateOutputs);
 if (el.launchBtn) el.launchBtn.addEventListener("click", launch);
 if (el.resetBtn) el.resetBtn.addEventListener("click", reset);
+
+// Кнопка «Подставить требуемое» для торможения
+if (el.brakeMatchBtn) {
+  el.brakeMatchBtn.addEventListener("click", () => {
+    readParams();
+    const plan = planMission();
+    if (!plan.ok) return;
+    const req = plan.brakeInfo.required;
+    // Ставим с шагом ползунка
+    const rounded = Math.round(req / 0.05) * 0.05;
+    el.brake.value = String(Math.min(6, Math.max(0, rounded)));
+    updateOutputs();
+    draw();
+  });
+}
 
 if (el.soundBtn) {
   el.soundBtn.addEventListener("click", () => {
