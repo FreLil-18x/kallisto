@@ -289,7 +289,7 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
 .result.ok h3 { color: var(--ok); }
 .result.bad { border-color: var(--bad); }
 .result.bad h3 { color: var(--bad); }
-.hidden { display: none; }
+.hidden { display: none !important; }
 
 .footnote {
   padding: 6px clamp(10px, 2.4vw, 20px);
@@ -304,13 +304,21 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   inset: 0;
   background: rgba(5, 8, 18, 0.85);
   backdrop-filter: blur(4px);
-  display: flex;
+  /* display: flex — только когда окно видимо.
+     Используем :not(.hidden), чтобы .hidden гарантированно скрывал. */
   align-items: center;
   justify-content: center;
   z-index: 100;
   padding: 16px;
+}
+.modal-overlay:not(.hidden) {
+  display: flex;
   animation: fadeIn 0.2s ease;
 }
+.modal-overlay.hidden {
+  display: none !important;
+}
+
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
