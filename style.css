@@ -63,9 +63,7 @@ html, body {
   font-variant-numeric: tabular-nums;
   transition: transform 0.2s ease;
 }
-.score-badge.bump {
-  transform: scale(1.15);
-}
+.score-badge.bump { transform: scale(1.15); }
 .icon-btn {
   width: 36px; height: 36px;
   min-height: 36px; padding: 0;
@@ -191,7 +189,6 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   border: 1px solid var(--line);
   z-index: 2;
   pointer-events: none;
-  transition: opacity 0.3s;
 }
 .view canvas {
   display: block; background: #070b16;
@@ -211,39 +208,25 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
 .dot.callisto { background: #a58bff; }
 .dot.ship { background: #ffffff; }
 
-/* Таймлайн этапов */
 .timeline {
-  display: flex;
-  gap: 3px;
+  display: flex; gap: 3px;
   margin: 0 0 8px;
-  font-size: 0.65rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+  font-size: 0.65rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.4px;
 }
 .tl-seg {
-  flex: 1;
-  padding: 4px 2px;
-  text-align: center;
-  border-radius: 4px;
-  background: #1b2547;
-  color: var(--muted);
-  border: 1px solid transparent;
+  flex: 1; padding: 4px 2px; text-align: center;
+  border-radius: 4px; background: #1b2547;
+  color: var(--muted); border: 1px solid transparent;
   transition: all 0.3s ease;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .tl-seg.active {
-  background: #2b7cff;
-  color: white;
+  background: #2b7cff; color: white;
   border-color: #5ad1ff;
   box-shadow: 0 0 8px rgba(90, 209, 255, 0.5);
 }
-.tl-seg.done {
-  background: #1e3a5f;
-  color: var(--accent);
-}
+.tl-seg.done { background: #1e3a5f; color: var(--accent); }
 
 .phase-badge {
   padding: 6px 10px; margin: 0 0 6px;
@@ -278,7 +261,7 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   background: #0f1730; font-size: 0.82rem;
 }
 .result h3 { margin: 0 0 4px; font-size: 0.92rem; }
-.result p { margin: 0; color: var(--muted); line-height: 1.35; }
+.result p { margin: 0; color: var(--muted); line-height: 1.35; white-space: pre-line; }
 .result.ok { border-color: var(--ok); }
 .result.ok h3 { color: var(--ok); }
 .result.bad { border-color: var(--bad); }
