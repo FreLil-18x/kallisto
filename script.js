@@ -1,19 +1,17 @@
-
 "use strict";
 
 /* =====================================================================
-   Миссия Каллисто — v3.4.
+   Миссия Каллисто — v3.5.
 
-   Исправление против v3.3: окно правил не закрывалось.
-   Причина: в style.css .modal-overlay имел display: flex, и оно
-   перебивало .hidden { display: none } из-за порядка правил
-   (при равной специфичности побеждает более позднее).
-   Теперь:
-     - .hidden { display: none !important; }
-     - .modal-overlay:not(.hidden) { display: flex; }
-     - .modal-overlay.hidden { display: none !important; }
-     - В closeRules() дополнительно ставим style.display = 'none'
-       как страховку; в openRules() снимаем.
+   Изменения против v3.4:
+   1. На телефоне (< 900px) панель параметров сворачивается в <details>
+      и по умолчанию свёрнута. При ресайзе на ПК — раскрывается.
+      Состояние (открыто/закрыто) сохраняется в state.paramsOpen.
+   2. Канвас получает всё доступное место: layout на телефоне
+      grid-template-rows: auto 1fr auto. resizeCanvas пересчитывает
+      размер по фактическому пространству .view.
+   3. При первой загрузке на телефоне details автоматически
+      сворачивается, чтобы игрок сразу видел канвас и телеметрию.
    ===================================================================== */
 
 const MU_SUN = 1.32712440018e11;
@@ -88,6 +86,7 @@ const state = {
   flashes: [],
   banners: [],
   soundOn: true,
+  paramsOpen: true, // состояние details
 };
 
 const el = {
@@ -96,6 +95,7 @@ const el = {
   ctx: document.getElementById("sky") ? document.getElementById("sky").getContext("2d") : null,
   sceneLabel: document.getElementById("sceneLabel"),
   legend: document.getElementById("legend"),
+  controlsDetails: document.getElementById("controlsDetails"),
   dv1: document.getElementById("dv1"),
   dv1Out: document.getElementById("dv1Out"),
   dv1Hint: document.getElementById("dv1Hint"),
@@ -137,8 +137,45 @@ const el = {
     if (el[k] == null) missing.push(k);
   }
   if (missing.length) console.warn("[init] отсутствуют в DOM:", missing);
-  else console.log("[init] все DOM-элементы на месте, версия v3.4");
+  else console.log("[init] все DOM-элементы на месте, версия v3.5");
 })();
+
+/* ============================ Управление <details> параметров ============================ */
+
+function isMobileLayout() {
+  return window.matchMedia("(max-width: 899px)").matches;
+}
+
+// На телефоне details свёрнут по умолчанию; на ПК — раскрыт и не сворачивается.
+function applyResponsiveDetails() {
+  const details = el.controlsDetails;
+  if (!details) return;
+
+  if (isMobileLayout()) {
+    // На телефоне — следуем state.paramsOpen (по умолчанию false)
+    if (typeof state.paramsOpen !== "boolean") state.paramsOpen = false;
+    details.open = state.paramsOpen;
+  } else {
+    // На ПК details всегда раскрыт (визуально содержимое показано всё равно)
+    details.open = true;
+  }
+}
+
+function initDetailsBehavior() {
+  const details = el.controlsDetails;
+  if (!details) return;
+
+  // Начальное состояние: на мобильном свёрнуто, на ПК — раскрыто
+  state.paramsOpen = !isMobileLayout();
+  applyResponsiveDetails();
+
+  // Пользователь кликает — сохраняем выбор
+  details.addEventListener("toggle", () => {
+    if (isMobileLayout()) {
+      state.paramsOpen = details.open;
+    }
+  });
+}
 
 /* ============================ Звук ============================ */
 
@@ -920,12 +957,11 @@ function updateBudgetDisplay() {
   }
 }
 
-/* ============================ Правила (модальное окно) ============================ */
+/* ============================ Правила ============================ */
 
 function openRules() {
   if (!el.rulesModal) return;
   el.rulesModal.classList.remove("hidden");
-  // Страховка: снимаем инлайн-стиль, если был
   el.rulesModal.style.display = "";
   if (el.rulesClose) el.rulesClose.focus();
 }
@@ -933,7 +969,6 @@ function openRules() {
 function closeRules() {
   if (!el.rulesModal) return;
   el.rulesModal.classList.add("hidden");
-  // Страховка от порядка правил в CSS — жёстко скрываем инлайном
   el.rulesModal.style.display = "none";
   try { localStorage.setItem("callisto_rules_seen", "1"); } catch (e) {}
   console.log("[rules] closed");
@@ -943,7 +978,6 @@ function initRules() {
   let seen = false;
   try { seen = localStorage.getItem("callisto_rules_seen") === "1"; } catch (e) {}
   if (!seen) openRules(); else {
-    // Если не показываем — сразу гарантированно скрываем
     if (el.rulesModal) {
       el.rulesModal.classList.add("hidden");
       el.rulesModal.style.display = "none";
@@ -1040,6 +1074,12 @@ function launch() {
     setPhase("to-jupiter", phaseDur);
     state.lastFrame = performance.now();
     state.rafId = requestAnimationFrame(loop);
+
+    // На телефоне после запуска сворачиваем параметры, чтобы канвас был виден
+    if (isMobileLayout() && el.controlsDetails) {
+      el.controlsDetails.open = false;
+      state.paramsOpen = false;
+    }
   } catch (err) {
     console.error("[launch] исключение:", err);
     state.running = false;
@@ -1313,11 +1353,20 @@ let resizeRaf = 0;
 function scheduleResize() {
   cancelAnimationFrame(resizeRaf);
   resizeRaf = requestAnimationFrame(() => {
+    applyResponsiveDetails();
     resizeCanvas();
     draw();
   });
 }
 window.addEventListener("resize", scheduleResize);
+// Также слушаем изменение ширины через matchMedia — сработает при переходе
+// между «мобильной» и «десктопной» вёрсткой.
+try {
+  const mq = window.matchMedia("(max-width: 899px)");
+  if (mq.addEventListener) mq.addEventListener("change", scheduleResize);
+  else if (mq.addListener) mq.addListener(scheduleResize);
+} catch (e) {}
+
 if (typeof ResizeObserver !== "undefined" && el.viewPanel) {
   const ro = new ResizeObserver(scheduleResize);
   ro.observe(el.viewPanel);
@@ -1329,6 +1378,7 @@ if (document.readyState === "complete" || document.readyState === "interactive")
 
 /* ============================ Старт ============================ */
 
+initDetailsBehavior();
 readParams();
 setPhase("idle", 0);
 updateHints();
