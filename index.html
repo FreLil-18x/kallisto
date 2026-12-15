@@ -6,14 +6,15 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>Миссия Каллисто — v3.2</title>
-  <link rel="stylesheet" href="style.css?v=13" />
+  <title>Миссия Каллисто — v3.3</title>
+  <link rel="stylesheet" href="style.css?v=14" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
-      <h1>Миссия Каллисто <span class="ver">v3.2</span></h1>
+      <h1>Миссия Каллисто <span class="ver">v3.3</span></h1>
       <div class="topbar-right">
+        <button id="rulesBtn" class="icon-btn" type="button" aria-label="Правила">?</button>
         <span id="scoreBadge" class="score-badge">Очки: 0</span>
         <button id="soundBtn" class="icon-btn" type="button" aria-label="Звук">🔊</button>
       </div>
@@ -68,16 +69,10 @@
           <button id="brakeMatchBtn" class="mini-btn" type="button">Подставить требуемое</button>
         </div>
 
-        <div class="field">
-          <label for="final">5. Финальная коррекция — доводка (м/с)</label>
-          <input type="range" id="final" min="0" max="500" step="10" value="80" />
-          <div class="row">
-            <button type="button" class="step" data-target="final" data-delta="-10">−</button>
-            <output id="finalOut">80</output>
-            <button type="button" class="step" data-target="final" data-delta="10">+</button>
-          </div>
-          <p class="hint-live" id="finalHint">—</p>
-        </div>
+        <p class="auto-note">
+          Финальная доводка орбиты выполняется автоматически (≈ 80 м/с).
+          Отдельной настройки нет — от вас зависят Δv₁, угол, перицентр и торможение.
+        </p>
 
         <div class="actions">
           <button id="launchBtn" class="primary" type="button">Запустить моделирование</button>
@@ -133,6 +128,58 @@
     </footer>
   </div>
 
-  <script src="script.js?v=13"></script>
+  <!-- Модальное окно с правилами -->
+  <div id="rulesModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="rulesTitle">Миссия Каллисто — как играть</h2>
+        <button id="rulesCloseX" class="icon-btn" type="button" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="modal-body">
+        <p>
+          Вы — оператор межпланетной миссии. Аппарат стартует с Земли,
+          летит к Юпитеру, выполняет гравманёвр, переходит к Каллисто
+          и выходит на орбиту вокруг неё. Задача — попасть в допуск
+          и сохранить топливо.
+        </p>
+
+        <h3>Что настраивать</h3>
+        <ul>
+          <li><b>Импульс отлёта Δv₁</b> — насколько сильно толкнуть аппарат у Земли. От него зависит апогей орбиты: чтобы долететь до Юпитера, нужно ≥ 5.2 а.е. Подсказка под ползунком показывает апогей.</li>
+          <li><b>Угол старта</b> — поворот траектории. Влияет на точку прибытия; в этой версии наведение на Юпитер делается автоматически.</li>
+          <li><b>Перицентр гравманёвра</b> — насколько близко аппарат проходит к Юпитеру. Меньше перицентр — сильнее поворот скорости.</li>
+          <li><b>Торможение у Каллисто</b> — импульс, который переводит аппарат с подлётной траектории на круговую орбиту вокруг Каллисто. Подсказка под ползунком показывает требуемое значение, кнопка «Подставить требуемое» ставит его точно.</li>
+        </ul>
+
+        <h3>Как играть</h3>
+        <ol>
+          <li>Настройте параметры. Подсказки под ползунками говорят, что получится.</li>
+          <li>Нажмите «Запустить моделирование».</li>
+          <li>Сцена 1: перелёт Земля → Юпитер. В момент прибытия к орбите Юпитера — вспышка и надпись, сцена меняется на «Систему Юпитера».</li>
+          <li>Сцена 2: гравманёвр, переход к Каллисто, торможение и выход на орбиту. Всё медленнее, чтобы разглядеть.</li>
+          <li>В конце — отчёт: успех или неудача, потраченный ΔV, остаток топлива и очки.</li>
+        </ol>
+
+        <h3>Очки</h3>
+        <ul>
+          <li>+100 за попадание в окно у Юпитера (промах — минус 50 и миссия заканчивается).</li>
+          <li>+50 за гравманёвр.</li>
+          <li>+150 за точное торможение у Каллисто (в пределах 0.05 км/с), +75 за приемлемое (в пределах 0.15), иначе без очков.</li>
+          <li>+100 за успешный выход на орбиту, плюс бонус за остаток топлива.</li>
+        </ul>
+
+        <p class="modal-note">
+          Модель упрощённая: импульсные приближения, патчированные коники,
+          плоская задача двух тел. Без наклонений орбит и возмущений.
+          Всё, что происходит, объяснимо формулами Кеплера и Циолковского.
+        </p>
+      </div>
+      <div class="modal-foot">
+        <button id="rulesClose" class="primary" type="button">Понятно, начать</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js?v=14"></script>
 </body>
 </html>
