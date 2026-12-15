@@ -83,12 +83,10 @@ html, body {
   display: grid; gap: var(--gap); padding: var(--gap);
   min-height: 0; min-width: 0;
   grid-template-columns: 1fr;
-  /* На телефоне: параметры сверху (свёрнуто), канвас посередине, телеметрия снизу */
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
 }
 
-/* На ПК: 3 колонки, параметры всегда раскрыты */
 @media (min-width: 900px) {
   .layout {
     grid-template-columns: 320px minmax(0, 1fr) 280px;
@@ -114,22 +112,17 @@ html, body {
 /* ============================ Сворачиваемые параметры ============================ */
 
 .controls {
-  padding: 0; /* убираем внутренний padding, его даёт summary/содержимое */
+  padding: 0;
 }
-
 .controls-details {
   display: flex;
   flex-direction: column;
   min-height: 0;
   width: 100%;
 }
-
-/* По умолчанию summary скрыт (ПК) */
 .controls-summary {
   display: none;
 }
-
-/* Содержимое details на ПК всегда видно */
 .controls-details > .field,
 .controls-details > .auto-note,
 .controls-details > .actions {
@@ -139,20 +132,14 @@ html, body {
   display: grid;
 }
 
-/* На ПК убираем «свёрнутость» — всё содержимое видно, обводка summary не нужна */
 @media (min-width: 900px) {
   .controls-details { padding: 10px 12px; }
-  .controls-details[open] > *,
-  .controls-details > * { display: revert; }
   .controls-details > .field { margin-bottom: 8px; }
   .controls-details > .actions { display: grid; }
 }
 
-/* На телефоне — детали работают как обычный details */
 @media (max-width: 899px) {
-  .controls {
-    padding: 0;
-  }
+  .controls { padding: 0; }
   .controls-summary {
     display: flex;
     align-items: center;
@@ -287,9 +274,16 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
 /* ============================ View (канвас) ============================ */
 
 .view {
-  display: flex; flex-direction: column; gap: 6px;
-  padding: 8px; overflow: hidden;
-  position: relative; align-items: stretch; justify-content: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  overflow: hidden;
+  position: relative;
+  /* Центрируем содержимое и по горизонтали, и по вертикали:
+     канвас заданного размера сидит по центру, а не у левого края. */
+  align-items: center;
+  justify-content: center;
 }
 .scene-label {
   position: absolute;
@@ -305,11 +299,21 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   pointer-events: none;
 }
 .view canvas {
-  display: block; background: #070b16;
-  border-radius: 10px; touch-action: none;
+  display: block;
+  background: #070b16;
+  border-radius: 10px;
+  touch-action: none;
   width: 100px; height: 100px;
+  /* Страховка: margin auto тоже центрирует, если flex не сработает */
+  margin: 0 auto;
+  flex: 0 0 auto;
 }
-.view .legend { flex: 0 0 auto; }
+.view .legend {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 100%;
+  justify-content: center;
+}
 
 .legend {
   display: flex; gap: 10px; flex-wrap: wrap;
@@ -407,12 +411,10 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   animation: fadeIn 0.2s ease;
 }
 .modal-overlay.hidden { display: none !important; }
-
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-
 .modal {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -429,7 +431,6 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   from { transform: translateY(20px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 }
-
 .modal-head {
   padding: 16px 20px 10px;
   display: flex; align-items: center; justify-content: space-between;
@@ -440,7 +441,6 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   font-size: 1.15rem;
   color: var(--accent);
 }
-
 .modal-body {
   padding: 16px 20px;
   overflow-y: auto;
@@ -472,7 +472,6 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   font-size: 0.82rem;
   font-style: italic;
 }
-
 .modal-foot {
   padding: 10px 20px 16px;
   display: flex; justify-content: flex-end;
@@ -490,11 +489,8 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   .view { order: 1; }
   .telemetry { order: 2; }
   .timeline { font-size: 0.6rem; }
-
-  /* Скрываем «десктопные» строки телеметрии */
   .desktop-only { display: none; }
 
-  /* На телефоне у телеметрии минимум отступов */
   .telemetry { padding: 8px 10px; }
   .telemetry h2 { font-size: 0.72rem; margin-bottom: 4px; }
   .telemetry dl { font-size: 0.78rem; gap: 2px 8px; }
@@ -502,8 +498,14 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   .progress-wrap { margin-bottom: 6px; }
   .tl-seg { padding: 3px 1px; font-size: 0.55rem; }
 
-  /* Канвас должен занять всё доступное место */
-  .view { padding: 6px; gap: 4px; }
+  /* Канвас — центр экрана. На мобильном у .view минимум отступов,
+     чтобы квадрат получился максимального размера, но по центру. */
+  .view {
+    padding: 6px;
+    gap: 4px;
+    align-items: center;
+    justify-content: center;
+  }
   .scene-label { font-size: 0.65rem; padding: 2px 8px; top: 10px; left: 10px; }
   .legend { font-size: 0.65rem; gap: 6px; }
   .dot { width: 7px; height: 7px; }
@@ -511,7 +513,6 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   .footnote { font-size: 0.62rem; padding: 4px 8px; }
 }
 
-/* Очень узкие экраны */
 @media (max-width: 480px) {
   .layout { gap: 6px; padding: 6px; }
   .panel { border-radius: 10px; }
