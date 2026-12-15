@@ -77,14 +77,18 @@ html, body {
 }
 .icon-btn:hover { border-color: var(--accent); }
 
+/* ============================ Layout ============================ */
+
 .layout {
   display: grid; gap: var(--gap); padding: var(--gap);
   min-height: 0; min-width: 0;
   grid-template-columns: 1fr;
+  /* На телефоне: параметры сверху (свёрнуто), канвас посередине, телеметрия снизу */
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
 }
 
+/* На ПК: 3 колонки, параметры всегда раскрыты */
 @media (min-width: 900px) {
   .layout {
     grid-template-columns: 320px minmax(0, 1fr) 280px;
@@ -105,6 +109,91 @@ html, body {
   min-height: 0; min-width: 0;
   overflow: auto;
   display: flex; flex-direction: column;
+}
+
+/* ============================ Сворачиваемые параметры ============================ */
+
+.controls {
+  padding: 0; /* убираем внутренний padding, его даёт summary/содержимое */
+}
+
+.controls-details {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+}
+
+/* По умолчанию summary скрыт (ПК) */
+.controls-summary {
+  display: none;
+}
+
+/* Содержимое details на ПК всегда видно */
+.controls-details > .field,
+.controls-details > .auto-note,
+.controls-details > .actions {
+  display: block;
+}
+.controls-details > .actions {
+  display: grid;
+}
+
+/* На ПК убираем «свёрнутость» — всё содержимое видно, обводка summary не нужна */
+@media (min-width: 900px) {
+  .controls-details { padding: 10px 12px; }
+  .controls-details[open] > *,
+  .controls-details > * { display: revert; }
+  .controls-details > .field { margin-bottom: 8px; }
+  .controls-details > .actions { display: grid; }
+}
+
+/* На телефоне — детали работают как обычный details */
+@media (max-width: 899px) {
+  .controls {
+    padding: 0;
+  }
+  .controls-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    list-style: none;
+    cursor: pointer;
+    padding: 10px 14px;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    min-height: 44px;
+  }
+  .controls-summary::-webkit-details-marker { display: none; }
+  .controls-summary::marker { content: ""; }
+  .summary-arrow {
+    display: inline-block;
+    transition: transform 0.2s ease;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  .controls-details[open] .summary-arrow {
+    transform: rotate(90deg);
+  }
+  .controls-details > .field,
+  .controls-details > .auto-note,
+  .controls-details > .actions {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .controls-details > .field:first-of-type {
+    padding-top: 4px;
+  }
+  .controls-details > .actions {
+    padding-bottom: 10px;
+  }
 }
 
 .controls h2, .telemetry h2 {
@@ -195,6 +284,8 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
 .secondary { width: 100%; background: #202a4d; }
 .actions { display: grid; gap: 6px; margin: 6px 0 4px; }
 
+/* ============================ View (канвас) ============================ */
+
 .view {
   display: flex; flex-direction: column; gap: 6px;
   padding: 8px; overflow: hidden;
@@ -230,6 +321,8 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
 .dot.jupiter { background: #ff9f43; }
 .dot.callisto { background: #a58bff; }
 .dot.ship { background: #ffffff; }
+
+/* ============================ Телеметрия ============================ */
 
 .timeline {
   display: flex; gap: 3px;
@@ -304,8 +397,6 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   inset: 0;
   background: rgba(5, 8, 18, 0.85);
   backdrop-filter: blur(4px);
-  /* display: flex — только когда окно видимо.
-     Используем :not(.hidden), чтобы .hidden гарантированно скрывал. */
   align-items: center;
   justify-content: center;
   z-index: 100;
@@ -315,9 +406,7 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   display: flex;
   animation: fadeIn 0.2s ease;
 }
-.modal-overlay.hidden {
-  display: none !important;
-}
+.modal-overlay.hidden { display: none !important; }
 
 @keyframes fadeIn {
   from { opacity: 0; }
@@ -394,29 +483,62 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   padding: 10px 24px;
 }
 
+/* ============================ Мобильная адаптация ============================ */
+
 @media (max-width: 899px) {
   .controls { order: 0; }
   .view { order: 1; }
   .telemetry { order: 2; }
   .timeline { font-size: 0.6rem; }
+
+  /* Скрываем «десктопные» строки телеметрии */
+  .desktop-only { display: none; }
+
+  /* На телефоне у телеметрии минимум отступов */
+  .telemetry { padding: 8px 10px; }
+  .telemetry h2 { font-size: 0.72rem; margin-bottom: 4px; }
+  .telemetry dl { font-size: 0.78rem; gap: 2px 8px; }
+  .phase-badge { padding: 4px 8px; font-size: 0.78rem; margin-bottom: 4px; }
+  .progress-wrap { margin-bottom: 6px; }
+  .tl-seg { padding: 3px 1px; font-size: 0.55rem; }
+
+  /* Канвас должен занять всё доступное место */
+  .view { padding: 6px; gap: 4px; }
+  .scene-label { font-size: 0.65rem; padding: 2px 8px; top: 10px; left: 10px; }
+  .legend { font-size: 0.65rem; gap: 6px; }
+  .dot { width: 7px; height: 7px; }
+
+  .footnote { font-size: 0.62rem; padding: 4px 8px; }
 }
 
+/* Очень узкие экраны */
 @media (max-width: 480px) {
   .layout { gap: 6px; padding: 6px; }
-  .panel { padding: 6px 8px; }
+  .panel { border-radius: 10px; }
   .topbar { padding: 4px 8px; }
-  .field { margin-bottom: 6px; }
-  .field label { font-size: 0.76rem; }
-  button { min-height: 36px; padding: 6px 8px; }
-  button.step { width: 36px; }
+  .topbar h1 { font-size: 0.9rem; }
   .icon-btn { width: 32px; height: 32px; min-height: 32px; font-size: 0.9rem; }
   .score-badge { font-size: 0.72rem; padding: 3px 8px; }
-  .telemetry dl { font-size: 0.76rem; }
-  .footnote { font-size: 0.64rem; }
-  .timeline { font-size: 0.55rem; }
-  .tl-seg { padding: 3px 1px; }
+
+  .controls-summary { padding: 8px 12px; font-size: 0.88rem; min-height: 40px; }
+  .controls-details > .field, .controls-details > .auto-note, .controls-details > .actions {
+    padding-left: 12px; padding-right: 12px;
+  }
+
+  .field label { font-size: 0.74rem; }
+  button { min-height: 36px; padding: 6px 8px; }
+  button.step { width: 36px; }
   .mini-btn { font-size: 0.68rem; padding: 3px 6px; }
   .auto-note { font-size: 0.68rem; }
+
+  .telemetry { padding: 6px 8px; }
+  .telemetry dl { font-size: 0.72rem; }
+  .phase-badge { font-size: 0.72rem; padding: 3px 6px; }
+  .tl-seg { font-size: 0.5rem; }
+
+  .footnote { font-size: 0.58rem; }
+  .scene-label { display: none; }
+
   .modal { max-height: 92vh; border-radius: 12px; }
   .modal-head { padding: 12px 14px 8px; }
   .modal-head h2 { font-size: 1rem; }
