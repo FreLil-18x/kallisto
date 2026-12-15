@@ -6,13 +6,17 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>Миссия Каллисто — v2.3</title>
-  <link rel="stylesheet" href="style.css?v=10" />
+  <title>Миссия Каллисто — v3.0</title>
+  <link rel="stylesheet" href="style.css?v=11" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
-      <h1>Миссия Каллисто <span class="ver">v2.3</span></h1>
+      <h1>Миссия Каллисто <span class="ver">v3.0</span></h1>
+      <div class="topbar-right">
+        <span id="scoreBadge" class="score-badge">Очки: 0</span>
+        <button id="soundBtn" class="icon-btn" type="button" aria-label="Звук">🔊</button>
+      </div>
     </header>
 
     <main class="layout">
@@ -53,18 +57,7 @@
         </div>
 
         <div class="field">
-          <label for="jupAngle">4. Направление пролёта (град)</label>
-          <input type="range" id="jupAngle" min="-180" max="180" step="1" value="0" />
-          <div class="row">
-            <button type="button" class="step" data-target="jupAngle" data-delta="-1">−</button>
-            <output id="jupAngleOut">0</output>
-            <button type="button" class="step" data-target="jupAngle" data-delta="1">+</button>
-          </div>
-          <p class="hint-live" id="jupAngleHint">—</p>
-        </div>
-
-        <div class="field">
-          <label for="brake">5. Торможение у Каллисто (км/с)</label>
+          <label for="brake">4. Торможение у Каллисто (км/с)</label>
           <input type="range" id="brake" min="0" max="3" step="0.05" value="1.80" />
           <div class="row">
             <button type="button" class="step" data-target="brake" data-delta="-0.05">−</button>
@@ -75,7 +68,7 @@
         </div>
 
         <div class="field">
-          <label for="final">6. Финальная коррекция (м/с)</label>
+          <label for="final">5. Финальная коррекция (м/с)</label>
           <input type="range" id="final" min="0" max="300" step="5" value="80" />
           <div class="row">
             <button type="button" class="step" data-target="final" data-delta="-5">−</button>
@@ -92,18 +85,26 @@
       </section>
 
       <section class="panel view" id="viewPanel" aria-label="Визуализация траектории">
+        <div class="scene-label" id="sceneLabel">Сцена 1: Межпланетный перелёт</div>
         <canvas id="sky"></canvas>
-        <div class="legend">
+        <div class="legend" id="legend">
           <span class="dot sun"></span> Солнце
           <span class="dot earth"></span> Земля
           <span class="dot jupiter"></span> Юпитер
-          <span class="dot callisto"></span> Каллисто
           <span class="dot ship"></span> Аппарат
         </div>
       </section>
 
       <section class="panel telemetry" aria-label="Телеметрия">
         <h2>Телеметрия</h2>
+
+        <div class="timeline" id="timeline">
+          <div class="tl-seg" data-phase="start">Старт</div>
+          <div class="tl-seg" data-phase="to-jupiter">Юпитер</div>
+          <div class="tl-seg" data-phase="flyby">Манёвр</div>
+          <div class="tl-seg" data-phase="callisto-approach">Каллисто</div>
+          <div class="tl-seg" data-phase="orbit">Орбита</div>
+        </div>
 
         <div id="phaseBadge" class="phase-badge">Ожидание запуска</div>
         <div class="progress-wrap"><div id="progressBar" class="progress-bar"></div></div>
@@ -114,7 +115,6 @@
           <dt>ΔV потрачено</dt><dd><span id="dvOut">0.00</span> км/с</dd>
           <dt>ΔV-бюджет</dt><dd><span id="dvBudgetOut">—</span> км/с</dd>
           <dt>Топливо</dt><dd><span id="fuelOut">—</span> %</dd>
-          <dt>До Юпитера</dt><dd><span id="dJupOut">—</span> млн км</dd>
           <dt>Статус</dt><dd id="statusOut">Ожидание запуска</dd>
         </dl>
 
@@ -128,10 +128,10 @@
     <footer class="footnote">
       Учебная игра. Физика упрощена: импульсные приближения, патчированные коники,
       плоская задача двух тел. Гравманёвр — идеальный гиперболический пролёт.
-      Двигатель условный (Isp ≈ 900 с) — как у проектов ядерных буксиров.
+      Двигатель условный (Isp ≈ 900 с).
     </footer>
   </div>
 
-  <script src="script.js?v=10"></script>
+  <script src="script.js?v=11"></script>
 </body>
 </html>
