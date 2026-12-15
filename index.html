@@ -6,13 +6,13 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>Миссия Каллисто — v3.4</title>
-  <link rel="stylesheet" href="style.css?v=15" />
+  <title>Миссия Каллисто — v3.5</title>
+  <link rel="stylesheet" href="style.css?v=16" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
-      <h1>Миссия Каллисто <span class="ver">v3.4</span></h1>
+      <h1>Миссия Каллисто <span class="ver">v3.5</span></h1>
       <div class="topbar-right">
         <button id="rulesBtn" class="icon-btn" type="button" aria-label="Правила">?</button>
         <span id="scoreBadge" class="score-badge">Очки: 0</span>
@@ -22,62 +22,67 @@
 
     <main class="layout">
       <section class="panel controls" aria-label="Параметры миссии">
-        <h2>Параметры</h2>
+        <details id="controlsDetails" class="controls-details" open>
+          <summary class="controls-summary">
+            <span class="summary-title">Параметры</span>
+            <span class="summary-arrow" aria-hidden="true">▸</span>
+          </summary>
 
-        <div class="field">
-          <label for="dv1">1. Импульс отлёта Δv₁ (км/с)</label>
-          <input type="range" id="dv1" min="3.0" max="8.0" step="0.05" value="6.55" />
-          <div class="row">
-            <button type="button" class="step" data-target="dv1" data-delta="-0.05">−</button>
-            <output id="dv1Out">6.55</output>
-            <button type="button" class="step" data-target="dv1" data-delta="0.05">+</button>
+          <div class="field">
+            <label for="dv1">1. Импульс отлёта Δv₁ (км/с)</label>
+            <input type="range" id="dv1" min="3.0" max="8.0" step="0.05" value="6.55" />
+            <div class="row">
+              <button type="button" class="step" data-target="dv1" data-delta="-0.05">−</button>
+              <output id="dv1Out">6.55</output>
+              <button type="button" class="step" data-target="dv1" data-delta="0.05">+</button>
+            </div>
+            <p class="hint-live" id="dv1Hint">—</p>
           </div>
-          <p class="hint-live" id="dv1Hint">—</p>
-        </div>
 
-        <div class="field">
-          <label for="angle">2. Угол старта (град)</label>
-          <input type="range" id="angle" min="-180" max="180" step="1" value="0" />
-          <div class="row">
-            <button type="button" class="step" data-target="angle" data-delta="-1">−</button>
-            <output id="angleOut">0</output>
-            <button type="button" class="step" data-target="angle" data-delta="1">+</button>
+          <div class="field">
+            <label for="angle">2. Угол старта (град)</label>
+            <input type="range" id="angle" min="-180" max="180" step="1" value="0" />
+            <div class="row">
+              <button type="button" class="step" data-target="angle" data-delta="-1">−</button>
+              <output id="angleOut">0</output>
+              <button type="button" class="step" data-target="angle" data-delta="1">+</button>
+            </div>
+            <p class="hint-live" id="angleHint">—</p>
           </div>
-          <p class="hint-live" id="angleHint">—</p>
-        </div>
 
-        <div class="field">
-          <label for="perijove">3. Перицентр гравманёвра (км над Юпитером)</label>
-          <input type="range" id="perijove" min="5000" max="500000" step="1000" value="50000" />
-          <div class="row">
-            <button type="button" class="step" data-target="perijove" data-delta="-5000">−</button>
-            <output id="perijoveOut">50 000</output>
-            <button type="button" class="step" data-target="perijove" data-delta="5000">+</button>
+          <div class="field">
+            <label for="perijove">3. Перицентр гравманёвра (км над Юпитером)</label>
+            <input type="range" id="perijove" min="5000" max="500000" step="1000" value="50000" />
+            <div class="row">
+              <button type="button" class="step" data-target="perijove" data-delta="-5000">−</button>
+              <output id="perijoveOut">50 000</output>
+              <button type="button" class="step" data-target="perijove" data-delta="5000">+</button>
+            </div>
+            <p class="hint-live" id="perijoveHint">—</p>
           </div>
-          <p class="hint-live" id="perijoveHint">—</p>
-        </div>
 
-        <div class="field">
-          <label for="brake">4. Торможение у Каллисто (км/с)</label>
-          <input type="range" id="brake" min="0" max="6" step="0.05" value="2.85" />
-          <div class="row">
-            <button type="button" class="step" data-target="brake" data-delta="-0.05">−</button>
-            <output id="brakeOut">2.85</output>
-            <button type="button" class="step" data-target="brake" data-delta="0.05">+</button>
+          <div class="field">
+            <label for="brake">4. Торможение у Каллисто (км/с)</label>
+            <input type="range" id="brake" min="0" max="6" step="0.05" value="2.85" />
+            <div class="row">
+              <button type="button" class="step" data-target="brake" data-delta="-0.05">−</button>
+              <output id="brakeOut">2.85</output>
+              <button type="button" class="step" data-target="brake" data-delta="0.05">+</button>
+            </div>
+            <p class="hint-live" id="brakeHint">—</p>
+            <button id="brakeMatchBtn" class="mini-btn" type="button">Подставить требуемое</button>
           </div>
-          <p class="hint-live" id="brakeHint">—</p>
-          <button id="brakeMatchBtn" class="mini-btn" type="button">Подставить требуемое</button>
-        </div>
 
-        <p class="auto-note">
-          Финальная доводка орбиты выполняется автоматически (≈ 80 м/с).
-          Отдельной настройки нет — от вас зависят Δv₁, угол, перицентр и торможение.
-        </p>
+          <p class="auto-note">
+            Финальная доводка орбиты выполняется автоматически (≈ 80 м/с).
+            От вас зависят Δv₁, угол, перицентр и торможение.
+          </p>
 
-        <div class="actions">
-          <button id="launchBtn" class="primary" type="button">Запустить моделирование</button>
-          <button id="resetBtn" class="secondary" type="button">Заново</button>
-        </div>
+          <div class="actions">
+            <button id="launchBtn" class="primary" type="button">Запустить моделирование</button>
+            <button id="resetBtn" class="secondary" type="button">Заново</button>
+          </div>
+        </details>
       </section>
 
       <section class="panel view" id="viewPanel" aria-label="Визуализация траектории">
@@ -109,8 +114,8 @@
           <dt>Время</dt><dd><span id="tOut">0</span> сут</dd>
           <dt>Скорость</dt><dd><span id="vOut">—</span> км/с</dd>
           <dt>ΔV потрачено</dt><dd><span id="dvOut">0.00</span> км/с</dd>
-          <dt>ΔV-бюджет</dt><dd><span id="dvBudgetOut">—</span> км/с</dd>
-          <dt>Топливо</dt><dd><span id="fuelOut">—</span> %</dd>
+          <dt class="desktop-only">ΔV-бюджет</dt><dd class="desktop-only"><span id="dvBudgetOut">—</span> км/с</dd>
+          <dt class="desktop-only">Топливо</dt><dd class="desktop-only"><span id="fuelOut">—</span> %</dd>
           <dt>Статус</dt><dd id="statusOut">Ожидание запуска</dd>
         </dl>
 
@@ -122,9 +127,8 @@
     </main>
 
     <footer class="footnote">
-      Учебная игра. Физика упрощена: импульсные приближения, патчированные коники,
-      плоская задача двух тел. Гравманёвр — идеальный гиперболический пролёт.
-      Двигатель условный (Isp ≈ 900 с).
+      Учебная игра. Физика упрощена — импульсные приближения, патчированные
+      коники, плоская задача. Двигатель условный.
     </footer>
   </div>
 
@@ -170,8 +174,8 @@
 
         <p class="modal-note">
           Модель упрощённая: импульсные приближения, патчированные коники,
-          плоская задача двух тел. Без наклонений орбит и возмущений.
-          Всё, что происходит, объяснимо формулами Кеплера и Циолковского.
+          плоская задача двух тел. Всё, что происходит, объяснимо формулами
+          Кеплера и Циолковского.
         </p>
       </div>
       <div class="modal-foot">
@@ -180,6 +184,6 @@
     </div>
   </div>
 
-  <script src="script.js?v=15"></script>
+  <script src="script.js?v=16"></script>
 </body>
 </html>
