@@ -1,17 +1,18 @@
 "use strict";
 
 /* =====================================================================
-   Миссия Каллисто — v3.5.
+   Миссия Каллисто — v3.6.
 
-   Изменения против v3.4:
-   1. На телефоне (< 900px) панель параметров сворачивается в <details>
-      и по умолчанию свёрнута. При ресайзе на ПК — раскрывается.
-      Состояние (открыто/закрыто) сохраняется в state.paramsOpen.
-   2. Канвас получает всё доступное место: layout на телефоне
-      grid-template-rows: auto 1fr auto. resizeCanvas пересчитывает
-      размер по фактическому пространству .view.
-   3. При первой загрузке на телефоне details автоматически
-      сворачивается, чтобы игрок сразу видел канвас и телеметрию.
+   Изменения против v3.5:
+   1. Автосворачивание параметров на телефоне после «Запустить»
+      сделано надёжным:
+        - явный removeAttribute('open') (а не open = false),
+        - блокировка toggle-обработчика на 100 мс (state._suppressToggle),
+        - повторный вызов в requestAnimationFrame (после пересчёта layout).
+   2. Канвас центрируется по горизонтали и вертикали:
+        - CSS: .view { align-items: center; justify-content: center; }
+        - canvas { margin: 0 auto; }
+      На ПК вёрстка (три колонки) остаётся прежней, центрирование не мешает.
    ===================================================================== */
 
 const MU_SUN = 1.32712440018e11;
@@ -86,7 +87,8 @@ const state = {
   flashes: [],
   banners: [],
   soundOn: true,
-  paramsOpen: true, // состояние details
+  paramsOpen: true,
+  _suppressToggle: false,
 };
 
 const el = {
@@ -137,26 +139,22 @@ const el = {
     if (el[k] == null) missing.push(k);
   }
   if (missing.length) console.warn("[init] отсутствуют в DOM:", missing);
-  else console.log("[init] все DOM-элементы на месте, версия v3.5");
+  else console.log("[init] все DOM-элементы на месте, версия v3.6");
 })();
 
-/* ============================ Управление <details> параметров ============================ */
+/* ============================ Управление <details> ============================ */
 
 function isMobileLayout() {
   return window.matchMedia("(max-width: 899px)").matches;
 }
 
-// На телефоне details свёрнут по умолчанию; на ПК — раскрыт и не сворачивается.
 function applyResponsiveDetails() {
   const details = el.controlsDetails;
   if (!details) return;
-
   if (isMobileLayout()) {
-    // На телефоне — следуем state.paramsOpen (по умолчанию false)
     if (typeof state.paramsOpen !== "boolean") state.paramsOpen = false;
     details.open = state.paramsOpen;
   } else {
-    // На ПК details всегда раскрыт (визуально содержимое показано всё равно)
     details.open = true;
   }
 }
@@ -165,16 +163,46 @@ function initDetailsBehavior() {
   const details = el.controlsDetails;
   if (!details) return;
 
-  // Начальное состояние: на мобильном свёрнуто, на ПК — раскрыто
   state.paramsOpen = !isMobileLayout();
   applyResponsiveDetails();
 
-  // Пользователь кликает — сохраняем выбор
   details.addEventListener("toggle", () => {
+    if (state._suppressToggle) {
+      // Игнорируем — это наше программное закрытие
+      return;
+    }
     if (isMobileLayout()) {
       state.paramsOpen = details.open;
     }
   });
+}
+
+// Надёжно свернуть <details> на мобильном.
+// Тройная защита: снять open, явно через атрибут, и заблокировать toggle
+// на 100 мс, чтобы обработчик не откатил состояние.
+function collapseControlsOnMobile() {
+  if (!isMobileLayout()) return;
+  const details = el.controlsDetails;
+  if (!details) return;
+
+  state._suppressToggle = true;
+  state.paramsOpen = false;
+  details.open = false;
+  details.removeAttribute("open");
+
+  // Дублируем через rAF — на случай, если браузер в этот момент
+  // пересчитывает layout и «залипает» на старом состоянии.
+  requestAnimationFrame(() => {
+    details.open = false;
+    details.removeAttribute("open");
+    // После следующего кадра отпускаем блокировку
+    setTimeout(() => {
+      state._suppressToggle = false;
+      // Пересчёт канваса: панель свернулась, у view стало больше места
+      scheduleResize();
+    }, 60);
+  });
+  console.log("[details] collapsed on mobile");
 }
 
 /* ============================ Звук ============================ */
@@ -307,8 +335,6 @@ function addBanner(text, subtext, color, durationSec) {
     life: durationSec || 2.5, maxLife: durationSec || 2.5,
   });
 }
-
-/* ---------- Сцены и фазы ---------- */
 
 function setScene(scene) {
   if (state.scene === scene) return;
@@ -1075,11 +1101,13 @@ function launch() {
     state.lastFrame = performance.now();
     state.rafId = requestAnimationFrame(loop);
 
-    // На телефоне после запуска сворачиваем параметры, чтобы канвас был виден
-    if (isMobileLayout() && el.controlsDetails) {
-      el.controlsDetails.open = false;
-      state.paramsOpen = false;
-    }
+    // На телефоне — сворачиваем параметры сразу после запуска.
+    collapseControlsOnMobile();
+    // И ещё раз через rAF — на случай, если браузер «залип» на старом
+    // состоянии details при пересчёте layout.
+    requestAnimationFrame(() => {
+      collapseControlsOnMobile();
+    });
   } catch (err) {
     console.error("[launch] исключение:", err);
     state.running = false;
@@ -1293,6 +1321,8 @@ function reset() {
       '<span class="dot jupiter"></span> Юпитер ' +
       '<span class="dot ship"></span> Аппарат';
   }
+  // После reset на мобильном параметры можно оставить свёрнутыми
+  // или развернуть — пусть игрок сам решает. Мы оставляем текущее.
   draw();
 }
 
@@ -1359,8 +1389,6 @@ function scheduleResize() {
   });
 }
 window.addEventListener("resize", scheduleResize);
-// Также слушаем изменение ширины через matchMedia — сработает при переходе
-// между «мобильной» и «десктопной» вёрсткой.
 try {
   const mq = window.matchMedia("(max-width: 899px)");
   if (mq.addEventListener) mq.addEventListener("change", scheduleResize);
