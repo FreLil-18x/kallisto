@@ -7,6 +7,7 @@
   --accent2: #ffd166;
   --ok: #4ade80;
   --bad: #ff6b6b;
+  --gold: #ffd166;
   --line: #24304f;
   --radius: 14px;
   --gap: 10px;
@@ -15,9 +16,7 @@
 * { box-sizing: border-box; }
 
 html, body {
-  margin: 0;
-  padding: 0;
-  height: 100%;
+  margin: 0; padding: 0; height: 100%;
   background: radial-gradient(1200px 800px at 70% 10%, #16204a 0%, var(--bg) 60%);
   color: var(--ink);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -26,18 +25,18 @@ html, body {
 }
 
 .app {
-  height: 100vh;
-  height: 100dvh;
+  height: 100vh; height: 100dvh;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  min-height: 0;
-  width: 100%;
+  min-height: 0; width: 100%;
 }
 
 .topbar {
   padding: 6px clamp(10px, 2.4vw, 20px);
   border-bottom: 1px solid var(--line);
   min-height: 0;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px;
 }
 .topbar h1 {
   margin: 0;
@@ -46,22 +45,43 @@ html, body {
   white-space: nowrap;
 }
 .ver {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: #1b2547;
-  color: var(--accent);
-  font-size: 0.7rem;
-  font-weight: 500;
+  display: inline-block; margin-left: 6px;
+  padding: 1px 6px; border-radius: 6px;
+  background: #1b2547; color: var(--accent);
+  font-size: 0.7rem; font-weight: 500;
 }
+.topbar-right { display: flex; align-items: center; gap: 8px; }
+.score-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #2b3c6b, #1b2547);
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.2s ease;
+}
+.score-badge.bump {
+  transform: scale(1.15);
+}
+.icon-btn {
+  width: 36px; height: 36px;
+  min-height: 36px; padding: 0;
+  border-radius: 8px;
+  background: #1b2547;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 1rem;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.icon-btn:hover { border-color: var(--accent); }
 
 .layout {
-  display: grid;
-  gap: var(--gap);
-  padding: var(--gap);
-  min-height: 0;
-  min-width: 0;
+  display: grid; gap: var(--gap); padding: var(--gap);
+  min-height: 0; min-width: 0;
   grid-template-columns: 1fr;
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
@@ -84,36 +104,27 @@ html, body {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 10px 12px;
-  min-height: 0;
-  min-width: 0;
+  min-height: 0; min-width: 0;
   overflow: auto;
-  display: flex;
-  flex-direction: column;
+  display: flex; flex-direction: column;
 }
 
 .controls h2, .telemetry h2 {
   margin: 0 0 6px;
-  font-size: 0.85rem;
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  font-size: 0.85rem; color: var(--accent);
+  text-transform: uppercase; letter-spacing: 1px;
 }
 
 .field { margin-bottom: 8px; }
 .field label {
-  display: block;
-  font-size: 0.8rem;
-  color: var(--muted);
-  margin-bottom: 2px;
+  display: block; font-size: 0.8rem;
+  color: var(--muted); margin-bottom: 2px;
 }
 
 input[type="range"] {
-  width: 100%;
-  height: 28px;
-  background: transparent;
-  -webkit-appearance: none;
-  appearance: none;
-  touch-action: pan-y;
+  width: 100%; height: 28px;
+  background: transparent; -webkit-appearance: none;
+  appearance: none; touch-action: pan-y;
 }
 input[type="range"]::-webkit-slider-runnable-track {
   height: 6px; border-radius: 999px; background: #223055;
@@ -148,8 +159,9 @@ input[type="range"]::-moz-range-thumb {
 button {
   font: inherit; border-radius: 10px;
   border: 1px solid var(--line); background: #1b2547;
-  color: var(--ink); padding: 8px 10px; min-height: 40px;
-  cursor: pointer; touch-action: manipulation;
+  color: var(--ink); padding: 8px 10px;
+  min-height: 40px; cursor: pointer;
+  touch-action: manipulation;
 }
 button:hover { border-color: var(--accent); }
 button:active { transform: translateY(1px); }
@@ -166,6 +178,20 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   display: flex; flex-direction: column; gap: 6px;
   padding: 8px; overflow: hidden;
   position: relative; align-items: stretch; justify-content: flex-start;
+}
+.scene-label {
+  position: absolute;
+  top: 14px; left: 14px;
+  background: rgba(11, 16, 32, 0.85);
+  color: var(--accent);
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  z-index: 2;
+  pointer-events: none;
+  transition: opacity 0.3s;
 }
 .view canvas {
   display: block; background: #070b16;
@@ -184,6 +210,40 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
 .dot.jupiter { background: #ff9f43; }
 .dot.callisto { background: #a58bff; }
 .dot.ship { background: #ffffff; }
+
+/* Таймлайн этапов */
+.timeline {
+  display: flex;
+  gap: 3px;
+  margin: 0 0 8px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.tl-seg {
+  flex: 1;
+  padding: 4px 2px;
+  text-align: center;
+  border-radius: 4px;
+  background: #1b2547;
+  color: var(--muted);
+  border: 1px solid transparent;
+  transition: all 0.3s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tl-seg.active {
+  background: #2b7cff;
+  color: white;
+  border-color: #5ad1ff;
+  box-shadow: 0 0 8px rgba(90, 209, 255, 0.5);
+}
+.tl-seg.done {
+  background: #1e3a5f;
+  color: var(--accent);
+}
 
 .phase-badge {
   padding: 6px 10px; margin: 0 0 6px;
@@ -235,6 +295,7 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   .controls { order: 0; }
   .view { order: 1; }
   .telemetry { order: 2; }
+  .timeline { font-size: 0.6rem; }
 }
 
 @media (max-width: 480px) {
@@ -245,6 +306,10 @@ button.step { width: 40px; padding: 0; font-size: 1.1rem; line-height: 1; }
   .field label { font-size: 0.76rem; }
   button { min-height: 36px; padding: 6px 8px; }
   button.step { width: 36px; }
+  .icon-btn { width: 32px; height: 32px; min-height: 32px; font-size: 0.9rem; }
+  .score-badge { font-size: 0.72rem; padding: 3px 8px; }
   .telemetry dl { font-size: 0.76rem; }
   .footnote { font-size: 0.64rem; }
+  .timeline { font-size: 0.55rem; }
+  .tl-seg { padding: 3px 1px; }
 }
